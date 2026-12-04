@@ -36,6 +36,25 @@ lancement : téléchargement d'environ 300 Mo. Le venv isole `tokenizers` et
 `huggingface-hub` des autres outils Python de la machine. `--toy` garde le
 bigramme, sans réseau.
 
+## Interface pilote (web)
+
+`web/index.html` — interface de démonstration pour futurs clients pilotes
+(notaires, avocats en successions), en 6 langues (EN, FR, JA, KO, ES, PT).
+
+```bash
+python -m http.server -d web 8080   # puis http://localhost:8080
+# ou ouvrir web/index.html directement dans un navigateur
+```
+
+- Page publique : le concept, les quatre mécanismes, les quatre preuves.
+- Espace cabinet : création de compte (simulé localement), gestion des clients,
+  cycle complet par client : sceller → ouvrir (quorum) → questionner (jetons
+  brûlés) → certificat d'effacement.
+- La cryptographie (SHA-256, HMAC, chaîne de jetons, Shamir k/n) tourne
+  réellement dans le navigateur (`web/js/capsule.js`). Les réponses sont
+  extraites du texte scellé par recherche — rien de génératif, rien d'exporté.
+- Comptes et données : `localStorage` uniquement. Démo, pas un backend.
+
 ## Limites honnêtes du prototype
 
 - La « preuve de fidélité » est un journal signé HMAC (élément sécurisé simulé),
