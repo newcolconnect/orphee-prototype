@@ -15,7 +15,7 @@ import hashlib
 import json
 import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from .crypto import hmac_sign, hmac_verify, random_scalar, sha256
 from .model import BigramMemory
@@ -50,7 +50,7 @@ class Capsule:
     fragments: Dict[int, Fragment] = field(default_factory=dict)
     chain: Optional[TokenChain] = None
     sign_key: bytes = b""         # clé de signature, JAMAIS exportée (secure element)
-    model: Optional[BigramMemory] = None
+    model: Optional[Any] = None
     opened: bool = False
     closed: bool = False
     log: List[QueryRecord] = field(default_factory=list)
@@ -61,8 +61,8 @@ class Capsule:
     @classmethod
     def seal(cls, life_text: str, n_fragments: int = 5, k_threshold: int = 3,
              n_tokens: int = 50, quorum_m: int = 3, n_notaries: int = 4,
-             veto_epochs: int = 3) -> "Capsule":
-        model = BigramMemory()
+             veto_epochs: int = 3, memory: Optional[Any] = None) -> "Capsule":
+        model = memory if memory is not None else BigramMemory()
         model.train(life_text)
         sign_key = random_scalar().to_bytes(32, "big")   # non exportable
         chain = TokenChain(n_tokens)

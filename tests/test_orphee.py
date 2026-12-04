@@ -5,6 +5,7 @@ import unittest
 
 from orphee.capsule import Capsule
 from orphee.crypto import P, hmac_sign, hmac_verify, sha256
+from orphee.lm import select_sentence
 from orphee.model import BigramMemory
 from orphee.quorum import DeathQuorum, Notary
 from orphee.shamir import reconstruct, reshare, split
@@ -76,6 +77,22 @@ class TestCapsule(unittest.TestCase):
         pol = hmac_sign(key, b"proof-of-life:7")
         self.assertFalse(cap.open(["a", "b", "c"], 7, proof_of_life=pol, emitter_key=key))
 
+    def test_custom_memory_is_what_answers(self):
+        class Echo:
+            def train(self, text):
+                self.text = text
+
+            def answer(self, question):
+                return "echo:" + question
+
+            def to_dict(self):
+                return {"text": self.text}
+
+        cap = Capsule.seal(self.TEXT, n_tokens=1, memory=Echo())
+        cap.open(["a", "b", "c"], 1)
+        rec = cap.ask("bonjour")
+        self.assertEqual(rec.answer, "echo:bonjour")
+
     def test_tampered_answer_detected(self):
         cap = Capsule.seal(self.TEXT, n_tokens=5)
         cap.open(["a", "b", "c"], 1)
@@ -99,3 +116,26 @@ class TestQuorum(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLocalMemory(unittest.TestCase):
+    TEXT = """
+    Je suis née à Lyon en 1942, dans un appartement au-dessus de la boulangerie de mon père.
+    J'ai appris la couture avec ma mère, qui disait toujours : un point bien fait.
+    Nous avons planté trois pommiers dans le jardin.
+    La recette de la soupe de Marcel : des poireaux et du persil.
+    Je veux que mes petits-enfants sachent que la happiness se cache dans les petites choses.
+    """
+
+    def test_question_picks_the_sealed_sentence(self):
+        cases = [
+            ("Où es-tu née et comment était la maison ?", "née à Lyon"),
+            ("Que disait ta mère sur la couture ?", "couture"),
+            ("Raconte-moi le jardin et les pommiers.", "pommiers"),
+            ("Quelle était la recette de la soupe de Marcel ?", "recette de la soupe"),
+            ("Que veux-tu que tes petits-enfants retiennent ?", "petits-enfants"),
+        ]
+        for question, fragment in cases:
+            sent = select_sentence(question, self.TEXT)
+            self.assertIsNotNone(sent, question)
+            self.assertIn(fragment, sent)

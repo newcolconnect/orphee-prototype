@@ -1,0 +1,6 @@
+torch
+transformers
+tokenizers>=0.23.1,<0.24
+huggingface-hub>=1.5,<2
+sentencepiece
+protobuf>=5

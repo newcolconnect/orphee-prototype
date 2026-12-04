@@ -32,7 +32,7 @@ enfants qu'on s'ennuie, il faut leur raconter une histoire. La recette de la
 soupe de Marcel : des poireaux, une pomme de terre, du bouillon, et surtout
 du persil frais à la fin. Je veux que mes petits-enfants sachent que la
 happiness se cache dans les petites choses du quotidien.
-""" * 3
+"""
 
 QUESTIONS = [
     "Où es-tu née et comment était la maison ?",
@@ -47,10 +47,33 @@ def banner(t: str) -> None:
     print(f"\n=== {t} ===")
 
 
-def main() -> None:
+def main(argv=None) -> None:
+    import argparse
+    import sys
+
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+    parser = argparse.ArgumentParser(description="Démo ORPHÉE")
+    parser.add_argument("--toy", action="store_true",
+                        help="bigramme stdlib, sans téléchargement")
+    parser.add_argument("--model", default="",
+                        help="id Hugging Face (défaut : CamemBERT QA français)")
+    args = parser.parse_args(argv)
+
+    memory = None
+    if not args.toy:
+        from .lm import DEFAULT_MODEL, LocalMemory
+        model_id = args.model or DEFAULT_MODEL
+        print(f"Modèle : {model_id}")
+        print("Chargement (premier passage : téléchargement, environ 300 Mo)...")
+        memory = LocalMemory(model_id)
+        memory.train(GRAND_MERE)
+        memory.load()
+
     banner("1. SCEAU — la grand-mère scelle sa mémoire (N=50 jetons, k=3/5)")
     cap = Capsule.seal(GRAND_MERE, n_fragments=5, k_threshold=3, n_tokens=50,
-                       quorum_m=3, veto_epochs=3)
+                       quorum_m=3, veto_epochs=3, memory=memory)
     print(f"Engagement public (preuve d'existence) : {cap.commitment}")
     print(f"Racine des jetons (preuve de budget)   : {cap.root}")
     print(f"Seuil de reconstruction : {cap.k_threshold}/{cap.n_fragments} fragments")

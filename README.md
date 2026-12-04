@@ -13,6 +13,7 @@ d'effacement** vérifiable par tous — sans qu'aucune donnée brute n'ait jamai
 
 | Mécanisme | Fichier | Preuve |
 |---|---|---|
+| Mémoire locale (CamemBERT QA) | `orphee/lm.py` | réponse bornée au texte scellé |
 | Capsule scellée + engagement SHA-256 | `orphee/capsule.py` | preuve d'existence sans révélation |
 | Capital de N jetons (chaîne de hachage) | `orphee/tokens.py` | preuve de budget, non rechargeable |
 | Réponses signées HMAC (stand-in zkML) | `orphee/capsule.py` | preuve de fidélité (journal vérifiable) |
@@ -23,16 +24,24 @@ d'effacement** vérifiable par tous — sans qu'aucune donnée brute n'ait jamai
 ## Lancer
 
 ```bash
-python -m orphee.demo          # démo complète (10 min)
-python -m unittest discover -s tests -v   # tests
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m orphee.demo
+.venv\Scripts\python -m orphee.demo --toy
+.venv\Scripts\python -m unittest discover -s tests -v
 ```
 
-Aucune dépendance externe : bibliothèque standard Python uniquement.
+Le modèle par défaut est `cmarkea/distilcamembert-base-qa` (CPU). Premier
+lancement : téléchargement d'environ 300 Mo. Le venv isole `tokenizers` et
+`huggingface-hub` des autres outils Python de la machine. `--toy` garde le
+bigramme, sans réseau.
 
 ## Limites honnêtes du prototype
 
 - La « preuve de fidélité » est un journal signé HMAC (élément sécurisé simulé),
-  pas une preuve ZK d'inférence (zkML) — la vérification optimiste avec fenêtre de
-  contestation est la piste réelle.
-- Le modèle est un bigramme toy ; en production ce serait un modèle entraîné sous
-  confidentialité différentielle à ε borné et attesté.
+  pas une preuve ZK d'inférence.
+- Le modèle local est un CamemBERT de question-réponse. Les mots de la question
+  désignent une phrase du texte scellé, puis le modèle en extrait le passage.
+  Il ne rédige pas une parole libre. Les poids sont publics : le secret, c'est
+  le texte de vie.
+- `--toy` conserve le bigramme d'origine, utile pour les tests sans réseau.
