@@ -1,385 +1,629 @@
-/* ORPHÉE — application (routing, comptes cabinet, gestion clients, cycle capsule). */
+/* ORPHÉE — application (routing, cabinet, cycle capsule) branchée sur l'API réelle. */
 "use strict";
 
-/* ---------- état global ---------- */
+/* ---------- constantes ---------- */
 
-const Store = {
-  accountsKey: "orphee.accounts",
-  wsKey: (email) => "orphee.ws." + email.toLowerCase(),
-  session: null,
-
-  accounts() { return JSON.parse(localStorage.getItem(this.accountsKey) || "[]"); },
-  saveAccounts(a) { localStorage.setItem(this.accountsKey, JSON.stringify(a)); },
-
-  async createAccount(firm, email, pass) {
-    const accounts = this.accounts();
-    if (accounts.some(a => a.email === email.toLowerCase())) return false;
-    accounts.push({ firm, email: email.toLowerCase(), hash: await ORPHEE.sha256(pass) });
-    this.saveAccounts(accounts);
-    return true;
-  },
-
-  async signIn(email, pass) {
-    const hash = await ORPHEE.sha256(pass);
-    const acc = this.accounts().find(a => a.email === email.toLowerCase() && a.hash === hash);
-    if (!acc) return null;
-    this.session = acc;
-    return acc;
-  },
-
-  loadWorkspace(email) {
-    const raw = localStorage.getItem(this.wsKey(email));
-    if (raw) return JSON.parse(raw);
-    return { firm: this.session ? this.session.firm : "", clients: [] };
-  },
-  saveWorkspace(email, ws) { localStorage.setItem(this.wsKey(email), JSON.stringify(ws)); },
-
-  async seedDemo() {
-    const email = "demo@orphee.demo";
-    const accounts = this.accounts();
-    if (!accounts.some(a => a.email === email)) {
-      accounts.push({ firm: "Holloway & Partners — Estate Law", email, hash: await ORPHEE.sha256("demo") });
-      this.saveAccounts(accounts);
-    }
-    this.session = { firm: "Holloway & Partners — Estate Law", email, hash: "" };
-    let ws = localStorage.getItem(this.wsKey(email));
-    if (ws) return JSON.parse(ws);
-
-    const nw = { firm: this.session.firm, clients: [] };
-    const mk = async (name) => {
-      const c = await newClient(name, SAMPLE_TEXT);
-      c.capsule = (await ORPHEE.Capsule.seal(SAMPLE_TEXT, 5, 3, 50)).serialize();
-      c.status = "sealed";
-      return c;
-    };
-    const c1 = await mk("Margaret Holloway");
-    await c1.capsule.open();
-    await c1.capsule.ask("Where were you born and what was the house like?");
-    nw.clients.push(c1);
-    const c2 = await mk("Kenji Watanabe");
-    await c2.capsule.open();
-    while (c2.capsule.remaining() > 0) await c2.capsule.ask("question");
-    nw.clients.push(c2);
-    this.saveWorkspace(email, nw);
-    return nw;
-  },
-};
-
-const SAMPLE_TEXT = [
-  "I was born in Lyon in 1942, in an apartment above my father's bakery.",
-  "During the war we hid bread in the cellar for the neighbours.",
-  "My mother always said: one stitch done well is worth ten done fast.",
-  "In 1965 I met Marcel at the village dance, and we planted three apple trees on the hill.",
-  "The first one is called Rose. Marcel made plum tarts every Sunday.",
-  "His soup recipe: leeks, one potato, broth, and above all fresh parsley at the end.",
-  "Never tell the children you are lonely; tell them a story instead.",
-  "Happiness hides in the small things of everyday life.",
-].join(" ");
+const SAMPLE_LIFE =
+  "Je suis né à Bordeaux en 1942, dans une maison de la rue Notre-Dame. " +
+  "Pendant la guerre, mon père cachait du pain dans la cave pour les voisins. " +
+  "Ma mère disait toujours : un point fait à temps en vaut dix. " +
+  "En 1965, j'ai rencontré Marie au bal du village, et nous avons planté trois cerisiers sur la colline. " +
+  "La première s'appelle Rose. Chaque dimanche, je préparais une tarte aux prunes. " +
+  "Ma recette de soupe : poireaux, une pomme de terre, du bouillon, et surtout du persil frais à la fin. " +
+  "Ne dites jamais aux enfants que vous êtes seul ; racontez-leur une histoire. " +
+  "Le bonheur se cache dans les petites choses du quotidien.";
 
 /* ---------- helpers ---------- */
 
-const $ = (sel) => document.querySelector(sel);
-const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const short = (s, n = 18) => s ? s.slice(0, n) + "…" + s.slice(-6) : "—";
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-async function newClient(name, lifeText) {
-  return {
-    id: ORPHEE.randomHex(8),
-    name,
-    lifeText,
-    createdAt: new Date().toISOString(),
-    capsule: null, // sera scellée à la demande
-    status: "draft",
-  };
+function sessionFirmLabel() {
+  const f = OrpheeAPI.firm();
+  return (f && (f.name || f.firm)) || "Cabinet";
 }
 
-function clientStatus(c) { return c.status; }
-
-/* ---------- rendu ---------- */
-
-function render() {
-  const route = location.hash || "#/";
-  const app = $("#app");
-  if (route.startsWith("#/workspace")) {
-    if (!Store.session) { location.hash = "#/login"; return; }
-    renderWorkspace(app, route);
-  } else if (route.startsWith("#/login")) {
-    renderLogin(app);
-  } else {
-    renderLanding(app);
-  }
-  renderHeader(route);
+function vetoSecondsLeft(iso) {
+  if (!iso) return 0;
+  const ms = new Date(iso).getTime() - Date.now();
+  return ms > 0 ? Math.ceil(ms / 1000) : 0;
 }
 
-function renderHeader(route) {
-  const firm = Store.session ? esc(Store.session.firm) : "";
+/* ---------- routing ---------- */
+
+function parseRoute() {
+  const h = (location.hash || "#/").replace(/\/$/, "") || "#/";
+  if (h === "#/" || h === "#") return { page: "home" };
+  if (h.startsWith("#/connexion") || h.startsWith("#/login")) return { page: "auth" };
+  if (h.startsWith("#/verifier")) return { page: "verify" };
+  if (h.startsWith("#/cabinet")) return { page: "cabinet" };
+  const m = h.match(/^#\/client\/([a-f0-9-]+)/i);
+  if (m) return { page: "client", id: m[1] };
+  return { page: "home" };
+}
+
+/* ---------- barre supérieure ---------- */
+
+function renderTopbar(route) {
+  const firm = sessionFirmLabel();
+  const logged = OrpheeAPI.isLogged();
   $("#topbar").innerHTML = `
-    <a class="brand" href="#/">ORPHÉE</a>
-    <nav>
-      <a href="#/" class="${route === "#/" || route === "" ? "on" : ""}">${esc(t("navProduct"))}</a>
-      ${Store.session ? `<a href="#/workspace" class="${route.startsWith("#/workspace") ? "on" : ""}">${firm}</a>`
-        : `<a href="#/login" class="${route.startsWith("#/login") ? "on" : ""}">${esc(t("navFirm"))}</a>`}
-    </nav>
-    <div class="lang">
-      <select id="langSel" aria-label="Language">
-        ${LANGS.map(l => `<option value="${l}" ${l === CURRENT_LANG ? "selected" : ""}>${I18N[l].langName}</option>`).join("")}
-      </select>
+    <div class="topbar-inner">
+      <a class="brand" href="#/">
+        <span class="brand-mark">◯</span><span class="brand-word">ORPHÉE</span>
+      </a>
+      <nav class="nav">
+        <a class="nav-link${route.page === "home" ? " on" : ""}" href="#/">Produit</a>
+        <a class="nav-link${route.page === "verify" ? " on" : ""}" href="#/verifier">Vérifier</a>
+        ${
+          logged
+            ? `<a class="nav-link${route.page === "cabinet" || route.page === "client" ? " on" : ""}" href="#/cabinet">Cabinet</a>
+               <span class="nav-firm" title="${UI.esc(firm)}">${UI.esc(firm)}</span>`
+            : `<a class="nav-link${route.page === "auth" ? " on" : ""}" href="#/connexion">Connexion</a>`
+        }
+      </nav>
+      <div>
+        ${
+          logged
+            ? `<button type="button" class="btn btn-ghost btn-sm" id="logoutBtn">Déconnexion</button>`
+            : `<a class="btn btn-primary btn-sm" href="#/connexion">Espace cabinet</a>`
+        }
+      </div>
     </div>`;
-  $("#langSel").onchange = (e) => {
-    CURRENT_LANG = e.target.value;
-    localStorage.setItem("orphee.lang", CURRENT_LANG);
-    render();
-  };
+  const lb = $("#logoutBtn");
+  if (lb) {
+    lb.onclick = async () => {
+      try { await OrpheeAPI.logout(); } catch (_) {}
+      OrpheeAPI.clear();
+      UI.toast("Déconnecté.", "info");
+      location.hash = "#/";
+    };
+  }
 }
 
-function renderLanding(app) {
+/* ---------- accueil ---------- */
+
+function renderHome(app) {
+  const proofs = [
+    ["01", "Sceau vérifiable", "L'engagement SHA-256 prouve l'existence de la mémoire sans jamais la révéler."],
+    ["02", "Budget fini", "Un capital de jetons à usage unique : chaque question en brûle un, irréversiblement."],
+    ["03", "Quorum de décès", "Le décès est attesté par un quorum de notaires, avec délai de veto et preuve de vie."],
+    ["04", "Effacement prouvé", "À l'extinction, les fragments sont détruits et un certificat public est émis."],
+  ];
+  const steps = [
+    ["Sceller", "Le cabinet dépose le texte de vie. Il est chiffré, découpé en fragments et scellé derrière un engagement."],
+    ["Attester", "Les notaires attestent le décès ; le délai de veto laisse à l'émetteur la possibilité de prouver qu'il vit."],
+    ["Interroger", "Les héritiers posent leurs questions : chaque réponse est extraite du texte scellé, signée et journalisée."],
+  ];
+
   app.innerHTML = `
-  <section class="hero">
-    <h1>${esc(t("heroQuote"))}</h1>
-    <p class="sub">${esc(t("heroSub"))}</p>
-    <a class="btn primary" href="#/login">${esc(t("heroCta"))}</a>
-    <p class="note">${esc(t("heroDemoNote"))}</p>
-  </section>
-  <section class="mech">
-    <h2>${esc(t("mechTitle"))}</h2>
-    <div class="grid4">
-      ${[1, 2, 3, 4].map(i => `
-        <article>
-          <span class="num">0${i}</span>
-          <h3>${esc(t("m" + i + "t"))}</h3>
-          <p>${esc(t("m" + i + "d"))}</p>
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="dot"></span>Mémoire scellée · transmission souveraine</p>
+        <h1>On n'hérite pas des réponses.<br><em>On hérite du droit de questionner.</em></h1>
+        <p class="lead">ORPHÉE scelle une mémoire personnelle dans une capsule non copiable.
+          Vos héritiers reçoivent un budget de questions fini, chaque réponse est signée,
+          et l'extinction laisse un certificat d'effacement vérifiable.</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg" href="#/connexion">Ouvrir un cabinet</a>
+          <a class="btn btn-ghost btn-lg" href="#/verifier">Vérifier une capsule</a>
+        </div>
+        <div class="hero-meta">
+          <span>Budget de jetons</span><span>Quorum de notaires</span><span>Preuve d'effacement</span>
+        </div>
+      </div>
+      <div class="hero-art">
+        <div class="seal">
+          <div class="seal-halo"></div>
+          <div class="seal-ring r1"></div>
+          <div class="seal-ring r2"></div>
+          <div class="seal-ring r3"></div>
+          <div class="seal-ring r4"></div>
+          <div class="seal-core"><span>◯</span></div>
+          <span class="seal-tag t1">Sceau SHA-256</span>
+          <span class="seal-tag t2">Quorum m/n</span>
+          <span class="seal-tag t3">Jetons à usage unique</span>
+          <span class="seal-tag t4">Certificat d'effacement</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="proofs">
+      ${proofs.map(([n, title, text]) => `
+        <article class="proof">
+          <span class="proof-num">${n}</span>
+          <h3>${title}</h3>
+          <p>${text}</p>
         </article>`).join("")}
-    </div>
-  </section>
-  <section class="proof">
-    <h2>${esc(t("proofTitle"))}</h2>
-    <table>
-      <thead><tr><th></th><th>${esc(t("thGuarantees"))}</th><th>${esc(t("thReveals"))}</th></tr></thead>
-      <tbody>
-        ${[1, 2, 3, 4].map(i => `
-          <tr><td class="p-name">${esc(t("p" + i + "t"))}</td>
-              <td>${esc(t("p" + i + "g"))}</td>
-              <td class="dim">${esc(t("p" + i + "h"))}</td></tr>`).join("")}
-      </tbody>
-    </table>
-  </section>
-  <footer>${esc(t("footNote"))}</footer>`;
+    </section>
+
+    <section class="how">
+      <div class="how-head">
+        <h2>Trois gestes, aucune fuite</h2>
+        <p>Le contenu ne quitte jamais l'enceinte du cabinet. Ce qui circule est une preuve, pas une donnée.</p>
+      </div>
+      <div class="steps">
+        ${steps.map(([title, text], i) => `
+          <article class="step">
+            <div class="step-num">${i + 1}</div>
+            <h3>${title}</h3>
+            <p>${text}</p>
+          </article>`).join("")}
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div>
+        <h2>Une mémoire qui s'éteint avec une preuve.</h2>
+        <p>Ouvrez un cabinet de démonstration et déroulez le cycle complet : sceau, quorum, questions, certificat.</p>
+      </div>
+      <a class="btn btn-primary btn-lg" href="#/connexion">Essayer la démo</a>
+    </section>`;
 }
 
-function renderLogin(app) {
+/* ---------- connexion ---------- */
+
+function renderAuth(app) {
   let mode = "in";
   const draw = (err) => {
     app.innerHTML = `
-    <section class="login">
-      <h1>${esc(t("loginTitle"))}</h1>
-      <p class="sub">${esc(t("loginSub"))}</p>
-      ${err ? `<p class="err">${esc(err)}</p>` : ""}
-      <form id="f">
-        ${mode === "up" ? `<label>${esc(t("firmName"))}<input name="firm" type="text" autocomplete="organization"></label>` : ""}
-        <label>${esc(t("email"))}<input name="email" type="email" autocomplete="email" required></label>
-        <label>${esc(t("password"))}<input name="pass" type="password" autocomplete="current-password" required></label>
-        <button class="btn primary" type="submit">${esc(mode === "up" ? t("createAccount") : t("signIn"))}</button>
-      </form>
-      <button class="btn ghost" id="demoBtn">${esc(t("demoAccess"))}</button>
-      <p class="switch"><a href="#" id="switch">${esc(mode === "up" ? t("haveAccount") : t("noAccount"))}</a></p>
-      <p class="note">${esc(t("noteDemoStorage"))}</p>
-    </section>`;
-    $("#switch").onclick = (e) => { e.preventDefault(); mode = mode === "in" ? "up" : "in"; draw(); };
-    $("#f").onsubmit = async (e) => {
+      <section class="auth page">
+        <aside class="auth-quote">
+          <blockquote>« On n'hérite pas des réponses. <em>On hérite du droit de questionner.</em> »</blockquote>
+          <span class="sign">ORPHÉE · cabinet</span>
+        </aside>
+        <div class="auth-form">
+          <div class="tabs">
+            <button type="button" class="tab${mode === "in" ? " active" : ""}" data-tab="in">Connexion</button>
+            <button type="button" class="tab${mode === "up" ? " active" : ""}" data-tab="up">Créer un cabinet</button>
+          </div>
+          <h2>${mode === "in" ? "Connexion" : "Créer un cabinet"}</h2>
+          <p class="sub">Accès sécurisé au cabinet.</p>
+          ${err ? `<p class="banner banner-danger">${UI.esc(err)}</p>` : ""}
+          <form class="form" id="authForm">
+            ${mode === "up" ? `<label class="field"><span>Nom du cabinet</span><input name="firm" required autocomplete="organization"></label>` : ""}
+            <label class="field"><span>Courriel</span><input name="email" type="email" required autocomplete="email"></label>
+            <label class="field"><span>Mot de passe</span><input name="pass" type="password" required minlength="8" autocomplete="${mode === "up" ? "new-password" : "current-password"}"></label>
+            <button class="btn btn-primary btn-block" type="submit">${mode === "in" ? "Entrer" : "Créer le cabinet"}</button>
+          </form>
+          <button class="btn btn-ghost btn-block" type="button" id="demoBtn" style="margin-top:0.6rem">Accès démo (cabinet fictif)</button>
+        </div>
+      </section>`;
+    $$(".tab", app).forEach((b) => {
+      b.onclick = () => { mode = b.dataset.tab; draw(); };
+    });
+    $("#authForm", app).onsubmit = async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const email = (fd.get("email") || "").trim();
-      const pass = fd.get("pass") || "";
-      const firm = (fd.get("firm") || "").trim();
-      if (!email || !pass || (mode === "up" && !firm)) return draw(t("errFill"));
-      if (mode === "up") {
-        const ok = await Store.createAccount(firm, email, pass);
-        if (!ok) return draw(t("errExists"));
+      try {
+        let r;
+        if (mode === "up") {
+          r = await OrpheeAPI.register(
+            (fd.get("firm") || "").trim(),
+            (fd.get("email") || "").trim(),
+            fd.get("pass")
+          );
+        } else {
+          r = await OrpheeAPI.login((fd.get("email") || "").trim(), fd.get("pass"));
+        }
+        OrpheeAPI.setSession(r.token, { name: r.firm, email: r.email });
+        UI.toast("Bienvenue, " + r.firm + ".", "success");
+        location.hash = "#/cabinet";
+      } catch (ex) {
+        draw(ex.message || "Erreur d'authentification.");
       }
-      const acc = await Store.signIn(email, pass);
-      if (!acc) return draw(t("errBad"));
-      location.hash = "#/workspace";
     };
-    $("#demoBtn").onclick = async () => {
-      await Store.seedDemo();
-      location.hash = "#/workspace";
+    $("#demoBtn", app).onclick = async () => {
+      try {
+        const r = await OrpheeAPI.demo();
+        OrpheeAPI.setSession(r.token, { name: r.firm, email: r.email });
+        UI.toast("Cabinet démo prêt.", "success");
+        location.hash = "#/cabinet";
+      } catch (ex) {
+        draw(ex.message || "Démo indisponible.");
+      }
     };
   };
   draw();
 }
 
-function renderWorkspace(app, route) {
-  const ws = Store.loadWorkspace(Store.session.email);
-  const m = route.match(/^#\/client\/([a-f0-9]+)/);
-  if (m) {
-    const c = ws.clients.find(x => x.id === m[1]);
-    if (c) return renderClientDetail(app, ws, c);
+/* ---------- cabinet ---------- */
+
+function clientRow(c) {
+  const total = c.tokens_total || 0;
+  const left = c.tokens_left;
+  const pct = total && left != null ? Math.round((left / total) * 100) : 0;
+  return `
+    <button type="button" class="client-row" data-id="${UI.esc(c.id)}">
+      <span class="client-avatar">${UI.esc(UI.initials(c.name))}</span>
+      <span class="client-main">
+        <strong>${UI.esc(c.name)}</strong>
+        <span>${UI.badge(c.status)} · créé le ${UI.fmtDay(c.created_at)}</span>
+      </span>
+      <span class="client-budget">
+        ${left != null
+          ? `<span class="mini-bar"><i style="width:${pct}%"></i></span><small>${left}/${total} jetons</small>`
+          : `<small>Non scellée</small>`}
+      </span>
+      <span class="chev">›</span>
+    </button>`;
+}
+
+async function renderCabinet(app) {
+  if (!OrpheeAPI.isLogged()) {
+    location.hash = "#/connexion";
+    return;
   }
+  app.innerHTML = `<div class="page"><div class="loading"><div class="spinner"></div><span>Chargement du cabinet…</span></div></div>`;
+  let clients = [];
+  try {
+    clients = await OrpheeAPI.listClients();
+  } catch (ex) {
+    app.innerHTML = `<section class="page narrow"><p class="banner banner-danger">${UI.esc(ex.message)}</p></section>`;
+    return;
+  }
+  const openN = clients.filter((c) => c.status === "open").length;
+  const sealedN = clients.filter((c) => c.status === "sealed").length;
+  const closedN = clients.filter((c) => c.status === "closed").length;
+
   app.innerHTML = `
-  <section class="ws">
-    <div class="ws-head">
-      <h1>${esc(t("wsClients"))}</h1>
-      <button class="btn" id="newBtn">+ ${esc(t("wsNewClient"))}</button>
-    </div>
-    <form id="newForm" class="hidden card">
-      <label>${esc(t("clientName"))}<input name="name" required></label>
-      <label>${esc(t("lifeText"))}<textarea name="text" rows="4"></textarea></label>
-      <button class="btn primary" type="submit">${esc(t("create"))}</button>
-    </form>
-    ${ws.clients.length === 0 ? `<p class="empty">${esc(t("empty"))}</p>` : `
-    <table class="clients">
-      <thead><tr>
-        <th>${esc(t("colClient"))}</th><th>${esc(t("colStatus"))}</th>
-        <th>${esc(t("colTokens"))}</th><th>${esc(t("colSince"))}</th>
-      </tr></thead>
-      <tbody>
-        ${ws.clients.map(c => `
-          <tr data-id="${c.id}" class="rowlink">
-            <td>${esc(c.name)}</td>
-            <td><span class="badge st-${c.status}">${esc(t("st" + c.status.charAt(0).toUpperCase() + c.status.slice(1)))}</span></td>
-            <td>${c.capsule ? `${c.capsule.remaining()} / ${c.capsule.nTokens}` : "—"}</td>
-            <td>${new Date(c.createdAt).toLocaleDateString()}</td>
-          </tr>`).join("")}
-      </tbody>
-    </table>`}
-  </section>`;
-  $("#newBtn").onclick = () => $("#newForm").classList.toggle("hidden");
-  $("#newForm").onsubmit = async (e) => {
+    <section class="page">
+      <div class="page-head">
+        <div><h1 class="page-title">Cabinet</h1><p class="page-sub">${UI.esc(sessionFirmLabel())}</p></div>
+        <button type="button" class="btn btn-primary" id="newClientBtn">+ Nouveau client</button>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="stat-label">Clients</div><div class="stat-value">${clients.length}</div></div>
+        <div class="stat"><div class="stat-label">Ouvertes</div><div class="stat-value">${openN}</div></div>
+        <div class="stat"><div class="stat-label">Scellées</div><div class="stat-value">${sealedN}</div></div>
+        <div class="stat"><div class="stat-label">Effacées</div><div class="stat-value">${closedN}</div></div>
+      </div>
+      <div class="panel" id="newPanel" hidden>
+        <div class="panel-head"><h2>Nouveau client</h2></div>
+        <form class="form" id="newClientForm">
+          <label class="field"><span>Nom</span><input name="name" required></label>
+          <label class="field"><span>Texte de vie (optionnel — scelle tout de suite)</span><textarea name="text" rows="4" placeholder="${UI.esc(SAMPLE_LIFE.slice(0, 80))}…"></textarea></label>
+          <label class="field"><span>Jetons</span><input name="tokens" type="number" min="1" max="500" value="50"></label>
+          <div class="form-inline">
+            <button class="btn btn-primary" type="submit">Créer</button>
+            <button class="btn btn-ghost" type="button" id="cancelNew">Annuler</button>
+          </div>
+        </form>
+      </div>
+      ${
+        clients.length === 0
+          ? `<div class="empty panel"><div class="empty-seal">◎</div><h3>Aucun client</h3><p>Créez un dossier, scellez une mémoire, simulez le quorum puis posez des questions.</p>
+             <button class="btn btn-primary" id="emptyNew">Créer le premier client</button></div>`
+          : `<div class="client-list panel">${clients.map(clientRow).join("")}</div>`
+      }
+    </section>`;
+
+  $("#newClientBtn").onclick = () => { $("#newPanel").hidden = false; };
+  const en = $("#emptyNew");
+  if (en) en.onclick = () => { $("#newPanel").hidden = false; };
+  $("#cancelNew").onclick = () => { $("#newPanel").hidden = true; };
+  $$(".client-row", app).forEach((row) => {
+    row.onclick = () => { location.hash = "#/client/" + row.dataset.id; };
+  });
+  $("#newClientForm").onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
     const name = (fd.get("name") || "").trim();
-    const text = (fd.get("text") || "").trim() || SAMPLE_TEXT;
-    if (!name) return;
-    const c = await newClient(name, text);
-    ws.clients.push(c);
-    Store.saveWorkspace(Store.session.email, ws);
-    location.hash = "#/client/" + c.id;
+    const text = (fd.get("text") || "").trim();
+    const tokens = parseInt(fd.get("tokens"), 10) || 50;
+    try {
+      const c = await OrpheeAPI.createClient(name, text || null, text ? tokens : null);
+      UI.toast("Client créé.", "success");
+      location.hash = "#/client/" + c.id;
+    } catch (ex) {
+      UI.toast(ex.message, "error");
+    }
   };
-  document.querySelectorAll(".rowlink").forEach(tr => {
-    tr.onclick = () => { location.hash = "#/client/" + tr.dataset.id; };
-  });
 }
 
-async function renderClientDetail(app, ws, c) {
-  const cap = c.capsule ? ORPHEE.Capsule.from(c.capsule) : null;
-  const T = c.capsule ? `${cap.remaining()} / ${cap.nTokens}` : "—";
+/* ---------- fiche client ---------- */
 
-  const logRows = cap && cap.log.length ? cap.log.map(r => `
-    <tr><td>${r.index + 1}</td>
-        <td class="mono">${short(r.qHash)}</td>
-        <td>${esc(r.answer)}</td>
-        <td class="mono">${short(r.token)}</td>
-        <td class="mono">${short(r.sig)}</td></tr>`).join("")
-    : `<tr><td colspan="5" class="empty">${esc(t("clLogEmpty"))}</td></tr>`;
+async function renderClient(app, id, silent = false) {
+  if (!OrpheeAPI.isLogged()) {
+    location.hash = "#/connexion";
+    return;
+  }
+  const scrollY = window.scrollY;
+  if (!silent) app.innerHTML = `<div class="page"><div class="loading"><div class="spinner"></div><span>Ouverture du dossier…</span></div></div>`;
+  let client;
+  try {
+    client = await OrpheeAPI.getClient(id);
+  } catch (ex) {
+    app.innerHTML = `<section class="page narrow"><p class="banner banner-danger">${UI.esc(ex.message)}</p></section>`;
+    return;
+  }
+  let state = null;
+  if (client.status && client.status !== "draft") {
+    try { state = await OrpheeAPI.state(id); } catch (_) { state = null; }
+  }
+  drawClient(app, client, state);
+  if (silent) window.scrollTo(0, scrollY);
+}
 
-  const cert = cap && cap.certificate ? `
-    <div class="card cert">
-      <h3>${esc(t("clCertTitle"))}</h3>
-      <dl>
-        <dt>${esc(t("certQueries"))}</dt><dd>${cap.certificate.queries}</dd>
-        <dt>${esc(t("certFrag"))}</dt><dd>${cap.certificate.destroyed}</dd>
-        <dt>${esc(t("certAtt"))}</dt><dd class="mono">${short(cap.certificate.attestation, 24)}</dd>
-      </dl>
-      <pre class="mono">${esc(cap.certificate.payload)}</pre>
-    </div>` : "";
+function drawClient(app, client, state) {
+  const id = client.id;
+  const st = (state && state.status) || client.status;
+  const cancelled = state && state.cancelled;
+  const left = state ? state.tokens_left : (client.tokens_left ?? 0);
+  const tot = state ? state.n_tokens : (client.tokens_total ?? 50);
+  const quorum = state ? state.quorum_m : 3;
+  const atts = state ? state.attestations : 0;
+  const vetoLeft = vetoSecondsLeft(state && state.veto_ends_at);
 
-  const actions = [];
-  if (c.status === "draft") actions.push(`<button class="btn primary" id="sealBtn">${esc(t("clSeal"))}</button>`);
-  if (c.status === "sealed") actions.push(`<button class="btn primary" id="openBtn">${esc(t("clOpen"))}</button>`);
-  if (c.status === "open") actions.push(`<button class="btn danger" id="closeBtn">${esc(t("clClose"))}</button>`);
+  const qa =
+    state && state.queries && state.queries.length
+      ? state.queries.map((q) => `
+          <article class="qa">
+            <div class="qa-head"><span class="qa-index">#${q.index + 1}</span><span class="qa-q">empreinte ${UI.short(q.question_hash, 16)}</span></div>
+            <p class="qa-answer">${UI.esc(q.answer)}</p>
+            <div class="qa-meta"><span class="token-pill">jeton ${UI.short(q.token, 12)}</span><span>sig ${UI.short(q.signature, 12)}</span></div>
+          </article>`).join("")
+      : `<p class="empty">Aucune question pour l'instant.</p>`;
+
+  const cert = state && state.certificate
+    ? `<div class="cert-card panel">
+        <div class="cert-seal">EFFACÉ</div>
+        <div><h3>Certificat d'effacement</h3>
+        <p>${state.certificate.queries_answered} réponse${state.certificate.queries_answered > 1 ? "s" : ""} · ${state.certificate.fragments_destroyed} fragment${state.certificate.fragments_destroyed > 1 ? "s" : ""} détruit${state.certificate.fragments_destroyed > 1 ? "s" : ""}</p>
+        <button type="button" class="btn btn-ghost btn-sm" data-copy="${UI.esc(state.certificate.attestation)}">Copier l'attestation</button></div>
+      </div>`
+    : "";
 
   app.innerHTML = `
-  <section class="ws">
-    <p><a href="#/workspace">← ${esc(t("clBack"))}</a></p>
-    <div class="ws-head">
-      <h1>${esc(c.name)}</h1>
-      <span class="badge big st-${c.status}">${esc(t("st" + c.status.charAt(0).toUpperCase() + c.status.slice(1)))}</span>
-    </div>
-    ${c.status === "sealed" ? `<p class="note">${esc(t("clSealedNote"))}</p>` : ""}
-    ${cap ? `
-    <div class="card">
-      <h3>${esc(t("clCapsule"))}</h3>
-      <dl>
-        <dt>${esc(t("clCommitment"))}</dt><dd class="mono">${short(cap.commitment, 20)}</dd>
-        <dt>${esc(t("clRoot"))}</dt><dd class="mono">${short(cap.root, 20)}</dd>
-        <dt>${esc(t("clThreshold"))}</dt><dd>${cap.kThreshold} / ${cap.nFragments}</dd>
-        <dt>${esc(t("clBudget"))}</dt><dd>${T}</dd>
-      </dl>
-      <div class="actions">${actions.join("")}</div>
-    </div>` : ""}
-    ${cap && cap.status === "open" ? `
-    <div class="card">
-      <h3>${esc(t("clAskTitle"))}</h3>
-      <p class="note">${esc(t("clQuorum"))}</p>
-      <p class="note">${esc(t("clRetrieval"))}</p>
-      <form id="askForm">
-        <label>${esc(t("clQuestion"))}<input name="q" required></label>
-        <button class="btn primary" type="submit">${esc(t("clAsk"))}</button>
+    <section class="page">
+      <a class="back" href="#/cabinet">← Retour au cabinet</a>
+      <div class="detail-head">
+        <div><h1 class="page-title">${UI.esc(client.name)}</h1><p class="page-sub">Capsule ${state ? UI.short(state.capsule_id, 18) : "—"}</p></div>
+        <div class="detail-actions">${UI.badge(st, cancelled)}</div>
+      </div>
+
+      ${
+        st === "draft"
+          ? `<div class="panel action-panel">
+              <h2 class="action-title">Sceller la mémoire</h2>
+              <p class="action-sub">Collez le texte de vie (40 caractères minimum). Il ne sera jamais affiché en clair après le sceau.</p>
+              <form class="form" id="sealForm">
+                <label class="field"><span>Texte de vie</span><textarea name="text" rows="6" required>${UI.esc(SAMPLE_LIFE)}</textarea></label>
+                <label class="field"><span>Budget de questions</span><input name="tokens" type="number" value="50" min="1" max="500"></label>
+                <button class="btn btn-primary" type="submit">Sceller la capsule</button>
+              </form>
+            </div>`
+          : ""
+      }
+
+      ${
+        state
+          ? `<div class="detail-grid">
+              <div class="panel capsule-panel">
+                <div class="capsule-visual">${UI.ring(left, tot)}</div>
+                <p class="capsule-caption"><strong>${left}</strong> questions restantes sur ${tot}</p>
+                <dl class="facts">
+                  <div><dt>Engagement</dt><dd><code>${UI.short(state.commitment, 14)}</code>
+                    <button type="button" class="copy-mini" data-copy="${UI.esc(state.commitment)}">⧉</button></dd></div>
+                  <div><dt>Racine jetons</dt><dd><code>${UI.short(state.root, 14)}</code></dd></div>
+                  <div><dt>Fragments</dt><dd>${state.k_threshold} / ${state.n_fragments}</dd></div>
+                </dl>
+              </div>
+              <div class="panel action-panel">
+                ${
+                  st === "sealed" && !cancelled
+                    ? `<h2 class="action-title">Ouverture (quorum)</h2>
+                       <p class="action-sub">Ajoutez ${quorum} attestations de notaires, attendez la fin du veto, puis ouvrez.</p>
+                       <div class="quorum-track">
+                         <div class="mini-bar"><i style="width:${Math.min(100, (atts / quorum) * 100)}%"></i></div>
+                         <div class="quorum-meta"><span>${atts} / ${quorum} attestations</span></div>
+                       </div>
+                       <div class="chips" style="margin:0.8rem 0">
+                         ${[0, 1, 2, 3].map((i) => `<button type="button" class="btn btn-ghost btn-sm attestBtn" data-n="notaire-${i}">Notaire ${i + 1}</button>`).join("")}
+                       </div>
+                       ${vetoLeft > 0 ? `<div class="veto-box"><span>Délai de veto</span><strong>${vetoLeft}s</strong></div>` : ""}
+                       <div class="form-inline" style="margin-top:0.8rem">
+                         <button type="button" class="btn btn-primary" id="openBtn">Ouvrir la capsule</button>
+                         <button type="button" class="btn btn-ghost" id="polBtn">Preuve de vie</button>
+                       </div>`
+                    : ""
+                }
+                ${
+                  st === "open"
+                    ? `<h2 class="action-title">Poser une question</h2>
+                       <p class="action-sub">Chaque question brûle un jeton irréversiblement.</p>
+                       <form class="ask-form" id="askForm">
+                         <input name="q" placeholder="Votre question…" required>
+                         <button class="btn btn-primary" type="submit">Interroger</button>
+                       </form>`
+                    : ""
+                }
+                ${st === "open" && left > 0 ? `<button type="button" class="btn btn-danger btn-sm" id="closeBtn" style="margin-top:0.6rem">Fermer manuellement</button>` : ""}
+                ${cancelled ? `<p class="banner banner-danger">Ouverture annulée par preuve de vie.</p>` : ""}
+                ${st === "closed" ? `<p class="banner banner-success">Capsule fermée · certificat émis.</p>` : ""}
+              </div>
+            </div>
+            <div class="panel"><div class="panel-head"><h2>Journal des réponses</h2></div><div class="qa-list">${qa}</div></div>
+            ${cert}
+            <details class="audit panel"><summary>Journal d'audit</summary><div class="audit-list" id="auditList">Chargement…</div></details>`
+          : ""
+      }
+    </section>`;
+
+  $$("[data-copy]", app).forEach((btn) => {
+    btn.onclick = () => UI.copy(btn.dataset.copy);
+  });
+
+  const sealF = $("#sealForm", app);
+  if (sealF) {
+    sealF.onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(sealF);
+      try {
+        await OrpheeAPI.seal(id, client.name, fd.get("text"), parseInt(fd.get("tokens"), 10) || 50);
+        UI.toast("Capsule scellée.", "success");
+        await renderClient(app, id, true);
+      } catch (ex) { UI.toast(ex.message, "error"); }
+    };
+  }
+
+  $$(".attestBtn", app).forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await OrpheeAPI.attest(id, b.dataset.n);
+        UI.toast("Attestation enregistrée.", "success");
+        await renderClient(app, id, true);
+      } catch (ex) { UI.toast(ex.message, "error"); }
+    };
+  });
+
+  const openB = $("#openBtn", app);
+  if (openB) {
+    openB.onclick = async () => {
+      try {
+        await OrpheeAPI.open(id);
+        UI.toast("Capsule ouverte.", "success");
+        await renderClient(app, id, true);
+      } catch (ex) {
+        UI.toast(ex.message, "error");
+        if (ex.message && ex.message.includes("veto")) setTimeout(() => renderClient(app, id, true), 1200);
+      }
+    };
+  }
+
+  const polB = $("#polBtn", app);
+  if (polB) {
+    polB.onclick = async () => {
+      try {
+        await OrpheeAPI.proofOfLife(id);
+        UI.toast("Preuve de vie enregistrée — ouverture bloquée.", "info");
+        await renderClient(app, id, true);
+      } catch (ex) { UI.toast(ex.message, "error"); }
+    };
+  }
+
+  const askF = $("#askForm", app);
+  if (askF) {
+    askF.onsubmit = async (e) => {
+      e.preventDefault();
+      const q = (new FormData(askF).get("q") || "").trim();
+      if (!q) return;
+      try {
+        const ans = await OrpheeAPI.ask(id, q);
+        UI.toast("Réponse signée · jeton #" + (ans.index + 1), "success");
+        askF.reset();
+        await renderClient(app, id, true);
+      } catch (ex) { UI.toast(ex.message, "error"); }
+    };
+  }
+
+  const closeB = $("#closeBtn", app);
+  if (closeB) {
+    closeB.onclick = async () => {
+      try {
+        await OrpheeAPI.close(id);
+        UI.toast("Capsule fermée.", "success");
+        await renderClient(app, id, true);
+      } catch (ex) { UI.toast(ex.message, "error"); }
+    };
+  }
+
+  const auditEl = $("#auditList", app);
+  if (auditEl) {
+    OrpheeAPI.audit(id)
+      .then((events) => {
+        auditEl.innerHTML = events.length
+          ? events.map((e) => `<div class="audit-item"><time>${UI.fmtDate(e.at)}</time>
+              <span class="audit-kind">${UI.esc(e.kind)}</span><span>${UI.esc(e.detail || "")}</span></div>`).join("")
+          : "<span>Aucun événement.</span>";
+      })
+      .catch(() => { auditEl.textContent = "Audit indisponible."; });
+  }
+
+  if (vetoLeft > 0) {
+    const end = new Date(state.veto_ends_at).getTime();
+    const box = app.querySelector(".veto-box strong");
+    const tick = () => {
+      if (location.hash !== "#/client/" + id) return;
+      const leftS = Math.ceil((end - Date.now()) / 1000);
+      if (leftS <= 0) { renderClient(app, id, true); return; }
+      if (box) box.textContent = leftS + "s";
+      setTimeout(tick, 500);
+    };
+    setTimeout(tick, 500);
+  }
+}
+
+/* ---------- vérification publique ---------- */
+
+function renderVerify(app) {
+  app.innerHTML = `
+    <section class="page narrow">
+      <h1 class="page-title">Vérifier une capsule</h1>
+      <p class="page-sub">Sans connexion : engagement, budget restant et certificat d'effacement publics.</p>
+      <form class="verify-form" id="verifyForm">
+        <input name="id" placeholder="Identifiant de capsule (UUID)" required>
+        <button class="btn btn-primary" type="submit">Vérifier</button>
       </form>
-      <p class="err hidden" id="askErr"></p>
-    </div>` : ""}
-    <div class="card">
-      <h3>${esc(t("clLog"))}</h3>
-      <table>
-        <thead><tr><th>${esc(t("colN"))}</th><th>${esc(t("colQH"))}</th>
-          <th>${esc(t("colA"))}</th><th>${esc(t("colToken"))}</th><th>${esc(t("colSig"))}</th></tr></thead>
-        <tbody>${logRows}</tbody>
-      </table>
-    </div>
-    ${cert}
-  </section>`;
-
-  const save = () => {
-    c.capsule = cap ? cap.serialize() : null;
-    c.status = c.capsule ? c.capsule.status : "draft";
-    Store.saveWorkspace(Store.session.email, ws);
-  };
-
-  const sealBtn = $("#sealBtn");
-  if (sealBtn) sealBtn.onclick = async () => {
-    c.capsule = (await ORPHEE.Capsule.seal(c.lifeText || SAMPLE_TEXT, 5, 3, 50)).serialize();
-    c.status = "sealed";
-    Store.saveWorkspace(Store.session.email, ws);
-    render();
-  };
-
-  const openBtn = $("#openBtn");
-  if (openBtn) openBtn.onclick = async () => {
-    const live = ORPHEE.Capsule.from(c.capsule);
-    await live.open();
-    c.capsule = live.serialize();
-    c.status = live.status;
-    Store.saveWorkspace(Store.session.email, ws);
-    render();
-  };
-
-  const closeBtn = $("#closeBtn");
-  if (closeBtn) closeBtn.onclick = async () => {
-    if (!confirm(t("confirmClose"))) return;
-    const live = ORPHEE.Capsule.from(c.capsule);
-    await live.close();
-    c.capsule = live.serialize();
-    c.status = live.status;
-    Store.saveWorkspace(Store.session.email, ws);
-    render();
-  };
-
-  const askForm = $("#askForm");
-  if (askForm) askForm.onsubmit = async (e) => {
+      <div id="verifyOut"></div>
+    </section>`;
+  $("#verifyForm", app).onsubmit = async (e) => {
     e.preventDefault();
-    const q = new FormData(e.target).get("q").trim();
-    if (!q) return;
-    const live = ORPHEE.Capsule.from(c.capsule);
-    const rec = await live.ask(q);
-    c.capsule = live.serialize();
-    c.status = live.status;
-    Store.saveWorkspace(Store.session.email, ws);
-    if (!rec) { $("#askErr").textContent = t("errNoTokens"); $("#askErr").classList.remove("hidden"); }
-    render();
+    const cid = (new FormData(e.target).get("id") || "").trim();
+    const out = $("#verifyOut", app);
+    out.innerHTML = `<div class="loading"><div class="spinner"></div></div>`;
+    try {
+      const v = await OrpheeAPI.publicVerify(cid);
+      let certHtml = "";
+      if (v.erased) {
+        try {
+          const c = await OrpheeAPI.publicCertificate(cid);
+          certHtml = `<div class="panel"><div class="panel-head"><h2>Certificat public</h2></div>
+            <pre class="mono" style="font-size:0.75rem;overflow:auto;white-space:pre-wrap">${UI.esc(c.payload)}</pre></div>`;
+        } catch (_) {}
+      }
+      out.innerHTML = `
+        <div class="verify-result">
+          <div class="verify-hero ${v.erased ? "ok" : "ko"}">
+            <div class="verify-icon">${v.erased ? "✓" : "◎"}</div>
+            <div>
+              <h3>${v.erased ? "Effacement attesté" : "Capsule active"}</h3>
+              <p>Statut ${UI.esc(v.status)} · ${v.queries_answered} réponse${v.queries_answered > 1 ? "s" : ""} · ${v.tokens_left}/${v.n_tokens} jeton${v.n_tokens > 1 ? "s" : ""}</p>
+            </div>
+          </div>
+          <dl class="facts panel">
+            <div><dt>Engagement</dt><dd class="mono">${UI.short(v.commitment, 20)}</dd></div>
+            <div><dt>Racine</dt><dd class="mono">${UI.short(v.root, 20)}</dd></div>
+          </dl>
+          ${certHtml}
+        </div>`;
+    } catch (ex) {
+      out.innerHTML = `<p class="banner banner-danger">${UI.esc(ex.message)}</p>`;
+    }
   };
 }
 
-/* ---------- démarrage ---------- */
+/* ---------- amorçage ---------- */
+
+async function render() {
+  const route = parseRoute();
+  renderTopbar(route);
+  const app = $("#app");
+  try {
+    if (route.page === "home") renderHome(app);
+    else if (route.page === "auth") renderAuth(app);
+    else if (route.page === "cabinet") await renderCabinet(app);
+    else if (route.page === "client") await renderClient(app, route.id);
+    else if (route.page === "verify") renderVerify(app);
+    else renderHome(app);
+  } catch (ex) {
+    app.innerHTML = `<section class="page narrow"><p class="banner banner-danger">${UI.esc(ex.message || "Erreur")}</p></section>`;
+  }
+}
 
 window.addEventListener("hashchange", render);
-window.addEventListener("DOMContentLoaded", render);
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", render);
+} else {
+  render();
+}

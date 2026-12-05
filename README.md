@@ -36,24 +36,25 @@ lancement : téléchargement d'environ 300 Mo. Le venv isole `tokenizers` et
 `huggingface-hub` des autres outils Python de la machine. `--toy` garde le
 bigramme, sans réseau.
 
-## Interface pilote (web)
+## Plateforme (API + web)
 
-`web/index.html` — interface de démonstration pour futurs clients pilotes
-(notaires, avocats en successions), en 6 langues (EN, FR, JA, KO, ES, PT).
+Une seule commande sert l'API FastAPI et l'interface :
 
 ```bash
-python -m http.server -d web 8080   # puis http://localhost:8080
-# ou ouvrir web/index.html directement dans un navigateur
+.venv\Scripts\python -m pip install -r requirements.txt -r server\requirements.txt
+.venv\Scripts\python launch.py
 ```
 
-- Page publique : le concept, les quatre mécanismes, les quatre preuves.
-- Espace cabinet : création de compte (simulé localement), gestion des clients,
-  cycle complet par client : sceller → ouvrir (quorum) → questionner (jetons
-  brûlés) → certificat d'effacement.
-- La cryptographie (SHA-256, HMAC, chaîne de jetons, Shamir k/n) tourne
-  réellement dans le navigateur (`web/js/capsule.js`). Les réponses sont
-  extraites du texte scellé par recherche — rien de génératif, rien d'exporté.
-- Comptes et données : `localStorage` uniquement. Démo, pas un backend.
+Puis ouvrez **http://127.0.0.1:8080** — page publique, connexion cabinet, fiche
+client (sceau, quorum de notaires, questions, certificat) et vérification
+publique `#/verifier` sans compte.
+
+- Backend : SQLite, sessions par jeton, moteur capsule Python (`orphee/`).
+- Front : `web/js/app.js` branché sur l'API réelle (`web/js/api.js`).
+- Tests API : `PYTHONPATH=server;.venv\Scripts\python -m pytest server/tests -q`
+  (désactivez l'autoload pytest si xonsh interfère).
+- Accès démo dans l'écran de connexion : cabinet fictif + texte de vie type
+  succession Bordeaux.
 
 ## Limites honnêtes du prototype
 
@@ -64,3 +65,24 @@ python -m http.server -d web 8080   # puis http://localhost:8080
   Il ne rédige pas une parole libre. Les poids sont publics : le secret, c'est
   le texte de vie.
 - `--toy` conserve le bigramme d'origine, utile pour les tests sans réseau.
+
+## Déploiement (Docker)
+
+L'image ne contient que l'API et la plateforme web (pas de torch) :
+
+```bash
+cp .env.example .env
+# renseignez ORPHEE_SECRET_KEY : openssl rand -hex 32
+docker build -t orphee .
+docker run -d --name orphee --env-file .env -p 8080:8080 \
+  -v orphee-data:/app/data orphee
+```
+
+- `ORPHEE_SECRET_KEY` est **obligatoire** : elle signe les sessions et dérive
+  la clé de chiffrement au repos des textes de vie. Générée une fois puis
+  conservée, sinon les capsules déjà scellées deviennent illisibles.
+- Les données SQLite persistent dans le volume `/app/data`.
+- `ORPHEE_DEMO=0` masque l'accès démo en production.
+- Santé : `GET /api/health`. Derrière un proxy TLS (Caddy, Nginx), pointez-le
+  sur le port 8080.
+

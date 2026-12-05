@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+*.db
+*.sqlite3
+test_orphee.db
+server/tests
+tests
+Dockerfile
+.dockerignore
+.env
+.env.example
+README.md

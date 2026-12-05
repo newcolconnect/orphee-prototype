@@ -1,17 +1,41 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ORPHÉE</title>
-  <meta name="description" content="A sealed memory capsule, a finite budget of questions, a verifiable certificate of erasure.">
-  <link rel="stylesheet" href="css/style.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ORPHÉE — la mémoire scellée</title>
+  <meta name="description" content="ORPHÉE scelle une mémoire personnelle : budget de questions fini, réponses signées, certificat d'effacement vérifiable. On n'hérite pas des réponses, on hérite du droit de questionner.">
+  <meta name="theme-color" content="#06070b">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230a0c12' stroke='%23e9c46a' stroke-width='2'/%3E%3Ctext x='32' y='44' font-family='Georgia,serif' font-size='36' fill='%23f3f0ea' text-anchor='middle'%3EO%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css?v=9">
 </head>
 <body>
-  <header id="topbar"></header>
-  <main id="app"></main>
-  <script src="js/capsule.js"></script>
-  <script src="js/i18n.js"></script>
-  <script src="js/app.js"></script>
+  <div class="aurora" aria-hidden="true"></div>
+
+  <header id="topbar" class="topbar"></header>
+
+  <main id="app" class="app">
+    <div class="loading"><div class="spinner"></div><span>Ouverture de la mémoire…</span></div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span>ORPHÉE · prototype — la mémoire s'éteint avec une preuve.</span>
+      <span><a href="#/verifier">Vérifier une capsule</a> · <a href="#/connexion">Cabinet</a></span>
+    </div>
+  </footer>
+
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+  <div id="modal-root"></div>
+
+  <noscript>
+    <p style="padding:2rem;text-align:center;color:#9b9baa">
+      ORPHÉE nécessite JavaScript pour présenter la capsule scellée.
+    </p>
+  </noscript>
+
+  <script src="js/api.js?v=9"></script>
+  <script src="js/ui.js?v=9"></script>
+  <script src="js/app.js?v=9"></script>
 </body>
 </html>
