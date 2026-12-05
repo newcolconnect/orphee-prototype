@@ -36,6 +36,7 @@ function parseRoute() {
   if (h === "#/" || h === "#") return { page: "home" };
   if (h.startsWith("#/connexion") || h.startsWith("#/login")) return { page: "auth" };
   if (h.startsWith("#/verifier")) return { page: "verify" };
+  if (h.startsWith("#/notaire")) return { page: "notary" };
   if (h.startsWith("#/cabinet")) return { page: "cabinet" };
   const m = h.match(/^#\/client\/([a-f0-9-]+)/i);
   if (m) return { page: "client", id: m[1] };
@@ -55,6 +56,7 @@ function renderTopbar(route) {
       <nav class="nav">
         <a class="nav-link${route.page === "home" ? " on" : ""}" href="#/">Produit</a>
         <a class="nav-link${route.page === "verify" ? " on" : ""}" href="#/verifier">Vérifier</a>
+        <a class="nav-link${route.page === "notary" ? " on" : ""}" href="#/notaire">Notaires</a>
         ${
           logged
             ? `<a class="nav-link${route.page === "cabinet" || route.page === "client" ? " on" : ""}" href="#/cabinet">Cabinet</a>
@@ -183,7 +185,7 @@ function renderAuth(app) {
           <form class="form" id="authForm">
             ${mode === "up" ? `<label class="field"><span>Nom du cabinet</span><input name="firm" required autocomplete="organization"></label>` : ""}
             <label class="field"><span>Courriel</span><input name="email" type="email" required autocomplete="email"></label>
-            <label class="field"><span>Mot de passe</span><input name="pass" type="password" required minlength="8" autocomplete="${mode === "up" ? "new-password" : "current-password"}"></label>
+            <label class="field"><span>Mot de passe</span><input name="pass" type="password" required minlength="12" autocomplete="${mode === "up" ? "new-password" : "current-password"}"></label>
             <button class="btn btn-primary btn-block" type="submit">${mode === "in" ? "Entrer" : "Créer le cabinet"}</button>
           </form>
           <button class="btn btn-ghost btn-block" type="button" id="demoBtn" style="margin-top:0.6rem">Accès démo (cabinet fictif)</button>
@@ -338,14 +340,18 @@ async function renderClient(app, id, silent = false) {
     return;
   }
   let state = null;
+  let reqs = [];
   if (client.status && client.status !== "draft") {
     try { state = await OrpheeAPI.state(id); } catch (_) { state = null; }
+    if (state && state.status === "sealed") {
+      try { reqs = await OrpheeAPI.attestationRequests(id); } catch (_) { reqs = []; }
+    }
   }
-  drawClient(app, client, state);
+  drawClient(app, client, state, reqs);
   if (silent) window.scrollTo(0, scrollY);
 }
 
-function drawClient(app, client, state) {
+function drawClient(app, client, state, reqs = []) {
   const id = client.id;
   const st = (state && state.status) || client.status;
   const cancelled = state && state.cancelled;
@@ -354,6 +360,12 @@ function drawClient(app, client, state) {
   const quorum = state ? state.quorum_m : 3;
   const atts = state ? state.attestations : 0;
   const vetoLeft = vetoSecondsLeft(state && state.veto_ends_at);
+
+  const reqRows = (reqs || []).map((r) => `
+    <div class="quorum-row">
+      <span class="quorum-name">${UI.esc(r.notary_name || r.notary_email)}</span>
+      <span class="badge-mini st-${r.status}">${r.status === "signed" ? "signée" : r.status === "declined" ? "refusée" : "en attente"}</span>
+    </div>`).join("");
 
   const qa =
     state && state.queries && state.queries.length
@@ -413,14 +425,16 @@ function drawClient(app, client, state) {
                 ${
                   st === "sealed" && !cancelled
                     ? `<h2 class="action-title">Ouverture (quorum)</h2>
-                       <p class="action-sub">Ajoutez ${quorum} attestations de notaires, attendez la fin du veto, puis ouvrez.</p>
+                       <p class="action-sub">Adressez une demande nominative à ${quorum} notaires inscrits. Chacun signe depuis son portail. Le veto court dès la première signature.</p>
                        <div class="quorum-track">
                          <div class="mini-bar"><i style="width:${Math.min(100, (atts / quorum) * 100)}%"></i></div>
-                         <div class="quorum-meta"><span>${atts} / ${quorum} attestations</span></div>
+                         <div class="quorum-meta"><span>${atts} / ${quorum} attestations signées</span></div>
                        </div>
-                       <div class="chips" style="margin:0.8rem 0">
-                         ${[0, 1, 2, 3].map((i) => `<button type="button" class="btn btn-ghost btn-sm attestBtn" data-n="notaire-${i}">Notaire ${i + 1}</button>`).join("")}
+                       <div class="form-inline" style="margin:0.8rem 0">
+                         <input id="notaryEmail" type="email" placeholder="adresse du notaire (ex. n0@test.fr)">
+                         <button type="button" class="btn btn-ghost btn-sm" id="reqBtn">Demander l'attestation</button>
                        </div>
+                       <div class="quorum-list">${reqRows || `<p class="empty">Aucune demande adressée.</p>`}</div>
                        ${vetoLeft > 0 ? `<div class="veto-box"><span>Délai de veto</span><strong>${vetoLeft}s</strong></div>` : ""}
                        <div class="form-inline" style="margin-top:0.8rem">
                          <button type="button" class="btn btn-primary" id="openBtn">Ouvrir la capsule</button>
@@ -467,15 +481,18 @@ function drawClient(app, client, state) {
     };
   }
 
-  $$(".attestBtn", app).forEach((b) => {
-    b.onclick = async () => {
+  const reqBtn = $("#reqBtn", app);
+  if (reqBtn) {
+    reqBtn.onclick = async () => {
+      const email = ($("#notaryEmail", app).value || "").trim();
+      if (!email) return;
       try {
-        await OrpheeAPI.attest(id, b.dataset.n);
-        UI.toast("Attestation enregistrée.", "success");
+        await OrpheeAPI.attest(id, email);
+        UI.toast("Demande adressée au notaire.", "success");
         await renderClient(app, id, true);
       } catch (ex) { UI.toast(ex.message, "error"); }
     };
-  });
+  }
 
   const openB = $("#openBtn", app);
   if (openB) {
@@ -554,6 +571,109 @@ function drawClient(app, client, state) {
   }
 }
 
+/* ---------- portail notaire ---------- */
+
+async function renderNotary(app) {
+  const api = OrpheeAPI.notary;
+  if (!api.isLogged()) {
+    renderNotaryAuth(app);
+    return;
+  }
+  const me = api.me() || {};
+  app.innerHTML = `<div class="page"><div class="loading"><div class="spinner"></div><span>Chargement des demandes…</span></div></div>`;
+  let reqs = [];
+  try {
+    reqs = await api.requests();
+  } catch (ex) {
+    app.innerHTML = `<section class="page narrow"><p class="banner banner-danger">${UI.esc(ex.message)}</p>
+      <button class="btn btn-ghost" id="nl">Se reconnecter</button></section>`;
+    $("#nl", app).onclick = () => { api.clear(); render(); };
+    return;
+  }
+  const rows = reqs.length
+    ? reqs.map((r) => `
+        <article class="panel" style="margin-bottom:0.9rem">
+          <div class="detail-head" style="margin-bottom:0.4rem">
+            <div>
+              <h3 style="margin:0">${UI.esc(r.emitter)}</h3>
+              <p class="page-sub" style="margin:0.2rem 0">Cabinet ${UI.esc(r.firm)} · engagement <code>${UI.short(r.commitment, 16)}</code> · époque ${r.epoch}</p>
+            </div>
+            <span class="badge-mini st-${r.status}">${r.status === "signed" ? "signée" : r.status === "declined" ? "refusée" : "en attente"}</span>
+          </div>
+          ${r.status === "pending" ? `<div class="form-inline">
+            <button type="button" class="btn btn-primary btn-sm signBtn" data-id="${r.id}">Attester le décès</button>
+            <button type="button" class="btn btn-ghost btn-sm declBtn" data-id="${r.id}">Refuser</button>
+          </div>` : `<p class="page-sub" style="margin:0">Signature enregistrée le ${new Date(r.signed_at || r.created_at).toLocaleString()}</p>`}
+        </article>`).join("")
+    : `<p class="empty">Aucune demande d'attestation.</p>`;
+
+  app.innerHTML = `
+    <section class="page narrow">
+      <div class="detail-head">
+        <div><h1 class="page-title">${UI.esc(me.name || "Notaire")}</h1>
+        <p class="page-sub">${UI.esc(me.office || "")} · ${UI.esc(me.email || "")} · portail notaire</p></div>
+        <button class="btn btn-ghost btn-sm" id="nout">Déconnexion</button>
+      </div>
+      <p class="page-sub">Vous ne voyez jamais le texte scellé. Vous attestez, ou refusez, la mort de l'émetteur pour chaque demande qui vous est adressée.</p>
+      ${rows}
+    </section>`;
+
+  $("#nout", app).onclick = () => { api.clear(); render(); };
+  $$(".signBtn", app).forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await api.sign(b.dataset.id);
+        UI.toast("Attestation signée.", "success");
+        await renderNotary(app);
+      } catch (ex) { UI.toast(ex.message, "error"); }
+    };
+  });
+  $$(".declBtn", app).forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await api.decline(b.dataset.id);
+        UI.toast("Demande refusée.", "info");
+        await renderNotary(app);
+      } catch (ex) { UI.toast(ex.message, "error"); }
+    };
+  });
+}
+
+function renderNotaryAuth(app) {
+  const api = OrpheeAPI.notary;
+  let mode = "in";
+  const draw = (err) => {
+    app.innerHTML = `
+    <section class="page narrow">
+      <h1 class="page-title">Portail notaire</h1>
+      <p class="page-sub">Identité distincte de celle du cabinet. Vous recevez des demandes nominatives et signez, ou refusez, chaque attestation.</p>
+      ${err ? `<p class="banner banner-danger">${UI.esc(err)}</p>` : ""}
+      <form class="form panel" id="nForm">
+        ${mode === "up" ? `<label class="field"><span>Nom</span><input name="name" required></label>
+        <label class="field"><span>Étude</span><input name="office"></label>` : ""}
+        <label class="field"><span>Adresse électronique</span><input name="email" type="email" required></label>
+        <label class="field"><span>Mot de passe${mode === "up" ? " (12 caractères minimum)" : ""}</span><input name="password" type="password" required></label>
+        <button class="btn btn-primary" type="submit">${mode === "up" ? "Créer mon accès notaire" : "Se connecter"}</button>
+      </form>
+      <p style="text-align:center;margin-top:1rem"><a href="#" id="nSwitch">${mode === "up" ? "J'ai déjà un accès notaire" : "Créer un accès notaire"}</a></p>
+    </section>`;
+    $("#nSwitch", app).onclick = (e) => { e.preventDefault(); mode = mode === "in" ? "up" : "in"; draw(); };
+    $("#nForm", app).onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        if (mode === "up") {
+          await api.register(fd.get("name"), fd.get("office") || "", fd.get("email"), fd.get("password"));
+        } else {
+          await api.login(fd.get("email"), fd.get("password"));
+        }
+        await renderNotary(app);
+      } catch (ex) { draw(ex.message); }
+    };
+  };
+  draw();
+}
+
 /* ---------- vérification publique ---------- */
 
 function renderVerify(app) {
@@ -615,6 +735,7 @@ async function render() {
     else if (route.page === "cabinet") await renderCabinet(app);
     else if (route.page === "client") await renderClient(app, route.id);
     else if (route.page === "verify") renderVerify(app);
+    else if (route.page === "notary") await renderNotary(app);
     else renderHome(app);
   } catch (ex) {
     app.innerHTML = `<section class="page narrow"><p class="banner banner-danger">${UI.esc(ex.message || "Erreur")}</p></section>`;

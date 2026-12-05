@@ -63,6 +63,65 @@ const OrpheeAPI = (() => {
 
   const q = (id) => encodeURIComponent(id);
 
+  /* --- portail notaire : jeton distinct de celui du cabinet --- */
+  const KEY_NOTARY = "orphee.notarytoken";
+  const KEY_NOTARY_ME = "orphee.notaryme";
+  let notaryToken = localStorage.getItem(KEY_NOTARY) || "";
+
+  function notaryStore(tok, me) {
+    notaryToken = tok || "";
+    if (tok) localStorage.setItem(KEY_NOTARY, tok);
+    else localStorage.removeItem(KEY_NOTARY);
+    if (me) localStorage.setItem(KEY_NOTARY_ME, JSON.stringify(me));
+    else localStorage.removeItem(KEY_NOTARY_ME);
+  }
+
+  function notaryMe() {
+    try { return JSON.parse(localStorage.getItem(KEY_NOTARY_ME) || "null"); } catch (_) { return null; }
+  }
+
+  async function notaryCall(path, opts = {}) {
+    const { method = "GET", body } = opts;
+    const headers = { Accept: "application/json" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (notaryToken) headers.Authorization = "Bearer " + notaryToken;
+    const res = await fetch(path, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const ct = res.headers.get("content-type") || "";
+    const data = ct.includes("application/json") ? await res.json() : await res.text();
+    if (res.status === 401) { notaryStore("", null); }
+    if (!res.ok) {
+      let msg = "Erreur " + res.status;
+      if (data && typeof data === "object" && typeof data.detail === "string") msg = data.detail;
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  function notaryApi() {
+    return {
+      isLogged: () => Boolean(notaryToken),
+      me: notaryMe,
+      clear: () => notaryStore("", null),
+      register: async (name, office, email, password) => {
+        const r = await notaryCall("/api/notaries/register", {
+          method: "POST", body: { name, office, email, password },
+        });
+        notaryStore(r.token, r);
+        return r;
+      },
+      login: async (email, password) => {
+        const r = await notaryCall("/api/notaries/login", { method: "POST", body: { email, password } });
+        notaryStore(r.token, r);
+        return r;
+      },
+      requests: () => notaryCall("/api/notaries/requests"),
+      sign: (id) => notaryCall("/api/notaries/requests/" + q(id) + "/sign", { method: "POST" }),
+      decline: (id) => notaryCall("/api/notaries/requests/" + q(id) + "/decline", { method: "POST" }),
+    };
+  }
+
   return {
     isLogged,
     firm: currentFirm,
@@ -101,11 +160,16 @@ const OrpheeAPI = (() => {
         body: { name, life_text: lifeText, n_tokens: nTokens },
       }),
 
-    attest: (id, notary) =>
-      request("/api/clients/" + q(id) + "/attest", {
+    attest: (id, notaryEmail) =>
+      request("/api/clients/" + q(id) + "/attestation-requests", {
         method: "POST",
-        body: { notary, epoch: 1 },
+        body: { notary_email: notaryEmail, epoch: 1 },
       }),
+
+    attestationRequests: (id) =>
+      request("/api/clients/" + q(id) + "/attestation-requests"),
+
+    notary: notaryApi(),
 
     open: (id) => request("/api/clients/" + q(id) + "/open", { method: "POST" }),
 

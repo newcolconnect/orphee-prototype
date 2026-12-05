@@ -56,6 +56,30 @@ publique `#/verifier` sans compte.
 - Accès démo dans l'écran de connexion : cabinet fictif + texte de vie type
   succession Bordeaux.
 
+### Identités séparées : cabinet et notaire
+
+Deux populations d'identités, deux jetons, deux portails.
+
+| Acteur | Ce qu'il peut faire | Ce qu'il ne peut pas |
+|---|---|---|
+| Cabinet | créer un client, sceller, adresser une demande nominative, ouvrir, interroger, fermer | signer une attestation, accéder au portail notaire |
+| Notaire | recevoir ses demandes, signer ou refuser, voir l'émetteur et l'engagement | voir le texte scellé, accéder aux clients du cabinet |
+
+```text
+POST /api/notaries/register        créer un accès notaire (nom, étude, email, mot de passe)
+POST /api/notaries/login           jeton notaire
+GET  /api/notaries/requests        demandes qui me sont adressées
+POST /api/notaries/requests/{id}/sign      signer l'attestation de décès
+POST /api/notaries/requests/{id}/decline   refuser
+POST /api/clients/{id}/attestation-requests  le cabinet adresse une demande
+GET  /api/clients/{id}/attestation-requests  suivi des demandes
+```
+
+Règles appliquées côté serveur : une attestation n'existe que si le notaire est
+inscrit, actif, et signe lui-même la demande qui lui est nommément adressée.
+Le quorum compte les signatures valides, pas les noms saisis par le cabinet.
+Un notaire suspendu ne peut plus signer. Le veto court dès la première signature.
+
 ## Limites honnêtes du prototype
 
 - La « preuve de fidélité » est un journal signé HMAC (élément sécurisé simulé),

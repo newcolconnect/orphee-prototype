@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .db import init_db
-from .routers import auth, capsules, clients, public
+from .routers import auth, capsules, clients, notaries, public
 
 
 @asynccontextmanager
@@ -56,6 +56,7 @@ def create_app() -> FastAPI:
         return response
 
     app.include_router(auth.router)
+    app.include_router(notaries.router)
     app.include_router(clients.router)
     app.include_router(capsules.router)
     app.include_router(public.router)

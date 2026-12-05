@@ -29,3 +29,20 @@ def get_db():
 def init_db() -> None:
     from . import models  # noqa: F401  (enregistre les tables)
     Base.metadata.create_all(bind=engine)
+    _migrate_sessions()
+
+
+def _migrate_sessions() -> None:
+    """Les sessions sont éphémères : on recrée la table si le schéma a changé."""
+    from sqlalchemy import inspect
+
+    insp = inspect(engine)
+    if "sessions" not in insp.get_table_names():
+        return
+    cols = {c["name"] for c in insp.get_columns("sessions")}
+    if "subject_type" in cols:
+        return
+    from .models import Session
+
+    Session.__table__.drop(bind=engine)
+    Session.__table__.create(bind=engine)

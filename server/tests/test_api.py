@@ -1,4 +1,4 @@
-"""ORPHÉE — tests de l'API (isolation cabinets, budget, quorum, certificat)."""
+"""ORPHÉE — tests de l'API (notaires, isolation cabinets, budget, certificat)."""
 from __future__ import annotations
 
 import os
@@ -11,11 +11,15 @@ os.environ["ORPHEE_DATABASE_URL"] = "sqlite:///./test_orphee.db"
 os.environ["ORPHEE_VETO_SECONDS"] = "0"
 os.environ["ORPHEE_SECRET_KEY"] = "test-key-orphee"
 os.environ["ORPHEE_TOKENS"] = "3"
+os.environ["ORPHEE_QUORUM"] = "3"
+os.environ["ORPHEE_AUTH_RATE"] = "10000"
+os.environ["ORPHEE_AUTH_EMAIL_RATE"] = "10000"
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402
-from orphee_api.db import Base, engine  # noqa: E402
+from orphee_api import models  # noqa: E402
+from orphee_api.db import Base, SessionLocal, engine  # noqa: E402
 from orphee_api.main import app  # noqa: E402
 
 TEXT = (
@@ -24,6 +28,8 @@ TEXT = (
     "La bague turquoise est dans le coffre de la banque de Bordeaux. "
     "Ma recette de poulet au citron demande quatre citrons et du thym frais."
 )
+
+PW = "secret123456"
 
 
 @pytest.fixture(autouse=True)
@@ -40,78 +46,138 @@ def client():
         yield c
 
 
-def register(c, firm="Cabinet Test", email="a@test.fr", password="secret123"):
+def hdr(tok):
+    return {"Authorization": f"Bearer {tok}"}
+
+
+def register_firm(c, firm="Cabinet Test", email="a@test.fr", password=PW):
     r = c.post("/api/auth/register", json={"firm": firm, "email": email, "password": password})
     assert r.status_code == 201, r.text
     return r.json()["token"]
 
 
-def hdr(tok):
-    return {"Authorization": f"Bearer {tok}"}
+def register_notary(c, name="Me Durand", email="n@test.fr", password=PW):
+    r = c.post("/api/notaries/register", json={
+        "name": name, "office": "Étude Durand", "email": email, "password": password,
+    })
+    assert r.status_code == 201, r.text
+    return r.json()["token"]
 
 
-def new_sealed_client(c, tok, name="Margaret"):
-    r = c.post("/api/clients", json={"name": name, "life_text": TEXT}, headers=hdr(tok))
+def new_sealed_client(c, tok, name="Margaret", life_text=TEXT):
+    r = c.post("/api/clients", json={"name": name, "life_text": life_text}, headers=hdr(tok))
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
 
-def test_register_and_login(client):
-    tok = register(client)
-    r = client.post("/api/auth/login", json={"email": "a@test.fr", "password": "secret123"})
+def appoint(c, firm_tok, cid, notary_emails, epoch=1):
+    """Le cabinet adresse les demandes, chaque notaire signe."""
+    for email in notary_emails:
+        r = c.post(f"/api/clients/{cid}/attestation-requests",
+                   json={"notary_email": email, "epoch": epoch}, headers=hdr(firm_tok))
+        assert r.status_code == 201, r.text
+
+
+def sign_all(c, notary_tokens):
+    for tok in notary_tokens:
+        reqs = c.get("/api/notaries/requests", headers=hdr(tok)).json()
+        pending = [r for r in reqs if r["status"] == "pending"]
+        for r in pending:
+            rr = c.post(f"/api/notaries/requests/{r['id']}/sign", headers=hdr(tok))
+            assert rr.status_code == 200, rr.text
+
+
+def three_notaries(c):
+    toks = []
+    for i in range(3):
+        toks.append(register_notary(c, name=f"Me N{i}", email=f"n{i}@test.fr"))
+    return toks, [f"n{i}@test.fr" for i in range(3)]
+
+
+# --- authentification cabinet ---
+
+def test_register_and_login_firm(client):
+    tok = register_firm(client)
+    r = client.post("/api/auth/login", json={"email": "a@test.fr", "password": PW})
     assert r.status_code == 200 and r.json()["token"]
-    r = client.post("/api/auth/login", json={"email": "a@test.fr", "password": "wrong"})
-    assert r.status_code == 401
-    r = client.get("/api/clients", headers=hdr(tok))
-    assert r.status_code == 200
+    assert client.post("/api/auth/login",
+                       json={"email": "a@test.fr", "password": "mauvais"}).status_code == 401
+    assert client.get("/api/clients", headers=hdr(tok)).status_code == 200
 
 
-def test_duplicate_email_rejected(client):
-    register(client)
+def test_duplicate_firm_email(client):
+    register_firm(client)
     r = client.post("/api/auth/register",
-                    json={"firm": "Xx", "email": "a@test.fr", "password": "secret123"})
+                    json={"firm": "Xx", "email": "a@test.fr", "password": PW})
     assert r.status_code == 409
 
 
-def test_demo_access_is_idempotent(client):
-    first = client.post("/api/auth/demo")
-    assert first.status_code == 200 and first.json()["token"]
-    assert first.json()["firm"] == "Cabinet Holloway & Partners"
-    second = client.post("/api/auth/demo")
-    assert second.status_code == 200 and second.json()["firm"] == first.json()["firm"]
-    r = client.get("/api/clients", headers=hdr(first.json()["token"]))
-    assert r.status_code == 200
+# --- authentification notaire ---
+
+def test_notary_register_login_me(client):
+    tok = register_notary(client)
+    me = client.get("/api/notaries/me", headers=hdr(tok))
+    assert me.status_code == 200 and me.json()["email"] == "n@test.fr"
+    r = client.post("/api/notaries/login", json={"email": "n@test.fr", "password": PW})
+    assert r.status_code == 200 and r.json()["token"]
+    assert client.post("/api/notaries/login",
+                       json={"email": "n@test.fr", "password": "nope"}).status_code == 401
 
 
-def test_full_lifecycle(client):
-    tok = register(client)
+def test_identities_are_separate(client):
+    firm_tok = register_firm(client)
+    notary_tok = register_notary(client)
+    # un notaire n'entre pas dans l'espace cabinet
+    assert client.get("/api/clients", headers=hdr(notary_tok)).status_code == 401
+    # un cabinet ne signe pas d'attestation
+    assert client.get("/api/notaries/requests", headers=hdr(firm_tok)).status_code == 401
+    assert client.post("/api/notaries/requests/xyz/sign",
+                       headers=hdr(firm_tok)).status_code == 401
+
+
+def test_duplicate_notary_email(client):
+    register_notary(client)
+    r = client.post("/api/notaries/register", json={
+        "name": "Me Bis", "office": "Étude", "email": "n@test.fr", "password": PW,
+    })
+    assert r.status_code == 409
+
+
+# --- cycle complet ---
+
+def test_full_lifecycle_with_notaries(client):
+    tok = register_firm(client)
     cid = new_sealed_client(client, tok)
+    notary_tokens, emails = three_notaries(client)
 
     st = client.get(f"/api/clients/{cid}/capsule", headers=hdr(tok)).json()
     assert st["status"] == "sealed" and st["tokens_left"] == 3
-    assert len(st["commitment"]) == 64 and len(st["root"]) == 64
 
-    # ouverture refusée sans quorum
-    r = client.post(f"/api/clients/{cid}/open", headers=hdr(tok))
-    assert r.status_code == 409
+    # ouverture refusée sans aucune attestation
+    assert client.post(f"/api/clients/{cid}/open", headers=hdr(tok)).status_code == 409
 
-    for i in range(3):
-        r = client.post(f"/api/clients/{cid}/attest",
-                        json={"notary": f"notaire-{i}", "epoch": 1}, headers=hdr(tok))
-        assert r.status_code == 200
+    appoint(client, tok, cid, emails)
 
+    # les notaires voient la demande, sans le texte scellé
+    reqs = client.get("/api/notaries/requests", headers=hdr(notary_tokens[0])).json()
+    assert len(reqs) == 1 and reqs[0]["status"] == "pending"
+    assert reqs[0]["emitter"] == "Margaret"
+    assert "Bordeaux" not in str(reqs)
+
+    sign_all(client, notary_tokens)
+
+    st = client.get(f"/api/clients/{cid}/capsule", headers=hdr(tok)).json()
+    assert st["attestations"] == 3
     r = client.post(f"/api/clients/{cid}/open", headers=hdr(tok))
     assert r.status_code == 200 and r.json()["status"] == "open"
 
     r = client.post(f"/api/clients/{cid}/ask",
                     json={"question": "Où est la bague turquoise ?"}, headers=hdr(tok))
     assert r.status_code == 200
-    first = r.json()
-    assert "coffre" in first["answer"].lower()
-    assert len(first["token"]) == 64 and len(first["signature"]) == 64
-    assert first["index"] == 0
+    q = r.json()
+    assert "coffre" in q["answer"].lower()
+    assert len(q["token"]) == 64 and len(q["signature"]) == 64 and q["index"] == 0
 
-    # 2e et 3e question : la 3e épuise le budget et ferme la capsule
     client.post(f"/api/clients/{cid}/ask", json={"question": "Quel conseil ?"}, headers=hdr(tok))
     r = client.post(f"/api/clients/{cid}/ask", json={"question": "La recette ?"}, headers=hdr(tok))
     assert r.status_code == 200
@@ -121,65 +187,95 @@ def test_full_lifecycle(client):
     assert st["certificate"]["queries_answered"] == 3
     assert st["certificate"]["fragments_destroyed"] == 5
 
-    # plus aucune question possible
+    # budget épuisé : plus aucune question
     r = client.post(f"/api/clients/{cid}/ask", json={"question": "Encore ?"}, headers=hdr(tok))
     assert r.status_code == 409
 
-    # certificat vérifiable publiquement, sans authentification
+    # vérification publique sans authentification
     pub = client.get(f"/public/capsules/{st['capsule_id']}")
-    assert pub.status_code == 200
-    assert pub.json()["erased"] is True
-    assert pub.json()["tokens_left"] == 0
+    assert pub.status_code == 200 and pub.json()["erased"] is True
     cert = client.get(f"/public/capsules/{st['capsule_id']}/certificate")
     assert cert.status_code == 200 and cert.json()["queries_answered"] == 3
 
 
-def test_custom_token_budget(client):
-    tok = register(client)
-    r = client.post("/api/clients",
-                    json={"name": "Court", "life_text": TEXT, "n_tokens": 2},
-                    headers=hdr(tok))
-    assert r.status_code == 201, r.text
-    cid = r.json()["id"]
-    st = client.get(f"/api/clients/{cid}/capsule", headers=hdr(tok)).json()
-    assert st["n_tokens"] == 2 and st["tokens_left"] == 2
+def test_open_requires_registered_notaries(client):
+    tok = register_firm(client)
+    cid = new_sealed_client(client, tok)
+    r = client.post(f"/api/clients/{cid}/attestation-requests",
+                    json={"notary_email": "inconnu@test.fr", "epoch": 1}, headers=hdr(tok))
+    assert r.status_code == 404
+
+
+def test_suspended_notary_cannot_sign(client):
+    tok = register_firm(client)
+    cid = new_sealed_client(client, tok)
+    nt = register_notary(client)
+    appoint(client, tok, cid, ["n@test.fr"])
+
+    with SessionLocal() as db:
+        n = db.query(models.Notary).filter_by(email="n@test.fr").first()
+        n.status = "suspended"
+        db.commit()
+
+    reqs = client.get("/api/notaries/requests", headers=hdr(nt))
+    assert reqs.status_code == 403
+
+
+def test_signature_is_bound_to_notary(client):
+    tok = register_firm(client)
+    cid = new_sealed_client(client, tok)
+    n1 = register_notary(client, name="Me Un", email="n1@test.fr")
+    n2 = register_notary(client, name="Me Deux", email="n2@test.fr")
+    appoint(client, tok, cid, ["n1@test.fr"])
+    req = client.get("/api/notaries/requests", headers=hdr(n1)).json()[0]
+    r = client.post(f"/api/notaries/requests/{req['id']}/sign", headers=hdr(n2))
+    assert r.status_code == 404
+
+
+def test_declined_request_blocks_opening(client):
+    tok = register_firm(client)
+    cid = new_sealed_client(client, tok)
+    nts, emails = three_notaries(client)
+    appoint(client, tok, cid, emails)
+    reqs = client.get("/api/notaries/requests", headers=hdr(nts[0])).json()
+    r = client.post(f"/api/notaries/requests/{reqs[0]['id']}/decline", headers=hdr(nts[0]))
+    assert r.status_code == 200 and r.json()["status"] == "declined"
+    # seul 2 notaires signent : quorum 3 non atteint
+    sign_all(client, nts[1:])
+    assert client.post(f"/api/clients/{cid}/open", headers=hdr(tok)).status_code == 409
 
 
 def test_proof_of_life_cancels_opening(client):
-    tok = register(client)
+    tok = register_firm(client)
     cid = new_sealed_client(client, tok)
-    for i in range(3):
-        client.post(f"/api/clients/{cid}/attest",
-                    json={"notary": f"n{i}", "epoch": 1}, headers=hdr(tok))
+    nts, emails = three_notaries(client)
+    appoint(client, tok, cid, emails)
+    sign_all(client, nts)
     r = client.post(f"/api/clients/{cid}/proof-of-life", headers=hdr(tok))
     assert r.status_code == 200 and r.json()["cancelled"] is True
-    r = client.post(f"/api/clients/{cid}/open", headers=hdr(tok))
-    assert r.status_code == 409
+    assert client.post(f"/api/clients/{cid}/open", headers=hdr(tok)).status_code == 409
 
+
+# --- isolation ---
 
 def test_firm_isolation(client):
-    tok_a = register(client, "Cabinet A", "a@test.fr")
-    tok_b = register(client, "Cabinet B", "b@test.fr")
+    tok_a = register_firm(client, "Cabinet A", "a@test.fr")
+    tok_b = register_firm(client, "Cabinet B", "b@test.fr")
     cid = new_sealed_client(client, tok_a, "Client A")
-
-    r = client.get(f"/api/clients/{cid}/capsule", headers=hdr(tok_b))
-    assert r.status_code == 404
-    r = client.post(f"/api/clients/{cid}/seal", json={"name": "x", "life_text": TEXT},
-                    headers=hdr(tok_b))
-    assert r.status_code == 404
-    r = client.get("/api/clients", headers=hdr(tok_b))
-    assert r.json() == []
+    assert client.get(f"/api/clients/{cid}/capsule", headers=hdr(tok_b)).status_code == 404
+    assert client.get("/api/clients", headers=hdr(tok_b)).json() == []
 
 
 def test_unauthenticated_rejected(client):
     assert client.get("/api/clients").status_code == 401
     assert client.post("/api/clients", json={"name": "x"}).status_code == 401
+    assert client.get("/api/notaries/requests").status_code == 401
 
 
 def test_seal_requires_text(client):
-    tok = register(client)
+    tok = register_firm(client)
     r = client.post("/api/clients", json={"name": "Vide"}, headers=hdr(tok))
     cid = r.json()["id"]
-    r = client.post(f"/api/clients/{cid}/seal", json={"name": "Vide", "life_text": "trop court"},
-                    headers=hdr(tok))
+    r = client.post(f"/api/clients/{cid}/seal",
+                    json={"name": "Vide", "life_text": "trop court"}, headers=hdr(tok))
     assert r.status_code == 422

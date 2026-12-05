@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession
 
 from .. import models, protocol, schemas
@@ -77,20 +78,58 @@ def _state_out(cap: models.Capsule) -> schemas.CapsuleStateOut:
     )
 
 
-@router.post("/clients/{client_id}/attest", response_model=schemas.CapsuleStateOut)
-def attest(client_id: str, body: schemas.AttestIn,
-           firm: models.Firm = Depends(current_firm),
-           db: OrmSession = Depends(get_db)):
+@router.post("/clients/{client_id}/attestation-requests",
+             response_model=schemas.AttestationRequestOut, status_code=201)
+def create_attestation_request(client_id: str, body: schemas.AttestIn,
+                               firm: models.Firm = Depends(current_firm),
+                               db: OrmSession = Depends(get_db)):
+    """Le cabinet adresse une demande nominative à un notaire enregistré."""
     cap = _capsule_of(db, firm, client_id)
+    notary = db.scalar(
+        select(models.Notary).where(models.Notary.email == body.notary_email.lower())
+    )
+    if notary is None:
+        raise HTTPException(status_code=404, detail="notaire inconnu")
+    if notary.status != "active":
+        raise HTTPException(status_code=403, detail="notaire suspendu")
     try:
-        protocol.attest(db, cap, body.notary, body.epoch)
+        req = protocol.request_attestation(db, cap, notary, firm.id, body.epoch)
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    db.add(models.AuditEvent(firm_id=firm.id, capsule_id=cap.id, kind="attest",
-                             detail=body.notary))
+    db.add(models.AuditEvent(firm_id=firm.id, capsule_id=cap.id,
+                             kind="attestation_requested", detail=notary.email))
     db.commit()
-    db.refresh(cap)
-    return _state_out(cap)
+    db.refresh(req)
+    return schemas.AttestationRequestOut(
+        id=req.id, notary_email=notary.email, notary_name=notary.name,
+        status=req.status, epoch=req.epoch,
+        created_at=req.created_at.isoformat(),
+        signed_at=req.signed_at.isoformat() if req.signed_at else None,
+    )
+
+
+@router.get("/clients/{client_id}/attestation-requests",
+            response_model=list[schemas.AttestationRequestOut])
+def list_attestation_requests(client_id: str,
+                              firm: models.Firm = Depends(current_firm),
+                              db: OrmSession = Depends(get_db)):
+    cap = _capsule_of(db, firm, client_id)
+    rows = db.scalars(
+        select(models.AttestationRequest)
+        .where(models.AttestationRequest.capsule_id == cap.id)
+        .order_by(models.AttestationRequest.created_at)
+    ).all()
+    out = []
+    for r in rows:
+        notary = db.get(models.Notary, r.notary_id)
+        out.append(schemas.AttestationRequestOut(
+            id=r.id, notary_email=notary.email if notary else "",
+            notary_name=notary.name if notary else "",
+            status=r.status, epoch=r.epoch,
+            created_at=r.created_at.isoformat(),
+            signed_at=r.signed_at.isoformat() if r.signed_at else None,
+        ))
+    return out
 
 
 @router.post("/clients/{client_id}/open", response_model=schemas.CapsuleStateOut)

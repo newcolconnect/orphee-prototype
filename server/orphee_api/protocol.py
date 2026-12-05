@@ -17,6 +17,7 @@ from typing import Optional
 from orphee.crypto import hmac_sign, sha256
 from orphee.shamir import Fragment, reconstruct, split
 from orphee.tokens import TokenChain, verify_burn
+from sqlalchemy import select
 
 from . import models
 from .config import settings
@@ -133,20 +134,85 @@ def seal_capsule(db, client: models.Client, life_text: str,
 
 # --- quorum de décès + veto ---
 
-def attest(db, capsule: models.Capsule, notary: str, epoch: int) -> models.Attestation:
+def notary_key(notary: models.Notary) -> bytes:
+    return bytes.fromhex(decrypt(notary.hmac_key_enc, purpose="notary"))
+
+
+def request_attestation(db, capsule: models.Capsule, notary: models.Notary,
+                        firm_id: str, epoch: int) -> models.AttestationRequest:
+    """Le cabinet adresse une demande nominative au notaire."""
     if capsule.status != "sealed":
         raise ValueError("la capsule n'est plus scellée")
-    existing = [a for a in capsule.attestations if a.notary == notary]
+    existing = db.scalar(
+        select(models.AttestationRequest)
+        .where(models.AttestationRequest.capsule_id == capsule.id)
+        .where(models.AttestationRequest.notary_id == notary.id)
+    )
     if existing:
-        return existing[0]
-    key = f"notary:{notary}".encode()
-    sig = hmac_sign(key, f"death:{capsule.id}:{epoch}".encode())
-    att = models.Attestation(capsule_id=capsule.id, notary=notary, epoch=epoch, signature=sig)
+        return existing
+    req = models.AttestationRequest(
+        capsule_id=capsule.id, notary_id=notary.id, firm_id=firm_id, epoch=epoch,
+    )
+    db.add(req)
+    db.flush()
+    return req
+
+
+def sign_attestation(db, request: models.AttestationRequest,
+                     notary: models.Notary) -> models.Attestation:
+    """Le notaire, authentifié, signe l'attestation de décès."""
+    if notary.status != "active":
+        raise PermissionError("notaire suspendu")
+    if request.notary_id != notary.id:
+        raise PermissionError("demande adressée à un autre notaire")
+    if request.status == "signed":
+        existing = db.scalar(
+            select(models.Attestation)
+            .where(models.Attestation.capsule_id == request.capsule_id)
+            .where(models.Attestation.notary_id == notary.id)
+        )
+        if existing:
+            return existing
+    if request.status == "declined":
+        raise ValueError("demande déjà refusée")
+    capsule = db.get(models.Capsule, request.capsule_id)
+    if capsule is None:
+        raise ValueError("capsule introuvable")
+    if capsule.status != "sealed":
+        raise ValueError("la capsule n'est plus scellée")
+
+    sig = hmac_sign(notary_key(notary), f"death:{capsule.id}:{request.epoch}".encode())
+    att = models.Attestation(
+        capsule_id=capsule.id, notary_id=notary.id, request_id=request.id,
+        epoch=request.epoch, signature=sig,
+    )
     capsule.attestations.append(att)
+    request.status = "signed"
+    request.signed_at = _now()
     if capsule.veto_ends_at is None:
         capsule.veto_ends_at = _now() + dt.timedelta(seconds=settings.veto_seconds)
     db.flush()
     return att
+
+
+def decline_attestation(db, request: models.AttestationRequest, notary: models.Notary) -> None:
+    if request.notary_id != notary.id:
+        raise PermissionError("demande adressée à un autre notaire")
+    if request.status == "pending":
+        request.status = "declined"
+
+
+def valid_attestations(db, capsule: models.Capsule) -> int:
+    """Compte les attestations dont le signataire est actif et la signature valide."""
+    count = 0
+    for att in capsule.attestations:
+        notary = db.get(models.Notary, att.notary_id)
+        if notary is None or notary.status != "active":
+            continue
+        key = notary_key(notary)
+        if hmac_sign(key, f"death:{capsule.id}:{att.epoch}".encode()) == att.signature:
+            count += 1
+    return count
 
 
 def proof_of_life(db, capsule: models.Capsule, detail: str = "") -> None:
@@ -164,18 +230,16 @@ def open_capsule(db, capsule: models.Capsule) -> None:
         raise ValueError("capsule déjà fermée")
     if capsule.cancelled:
         raise ValueError("ouverture annulée par une preuve de vie")
-    if len(capsule.attestations) < capsule.quorum_m:
-        raise ValueError(
-            f"quorum non atteint : {len(capsule.attestations)}/{capsule.quorum_m}"
-        )
+    valid = valid_attestations(db, capsule)
+    if valid < capsule.quorum_m:
+        raise ValueError(f"quorum non atteint : {valid}/{capsule.quorum_m}")
     veto_ends_at = as_utc(capsule.veto_ends_at)
     if veto_ends_at and _now() < veto_ends_at:
         raise ValueError("délai de veto en cours")
-    cape = capsule
-    cape.status = "open"
-    cape.opened_at = _now()
+    capsule.status = "open"
+    capsule.opened_at = _now()
     db.add(models.AuditEvent(capsule_id=capsule.id, kind="open",
-                             detail=f"{len(capsule.attestations)} attestations"))
+                             detail=f"{valid} attestations vérifiées"))
 
 
 # --- interrogation ---

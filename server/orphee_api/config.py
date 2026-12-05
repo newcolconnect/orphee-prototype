@@ -9,12 +9,19 @@ class Settings:
     """Configuration par variables d'environnement, valeurs sûres par défaut."""
 
     def __init__(self) -> None:
+        self.env: str = os.getenv("ORPHEE_ENV", "dev").lower()
+        demo_default = "0" if self.env == "production" else "1"
         self.database_url: str = os.getenv(
             "ORPHEE_DATABASE_URL", "sqlite:///./orphee.db"
         )
         self.secret_key: str = os.getenv("ORPHEE_SECRET_KEY", "") or ""
-        self.demo_mode: bool = os.getenv("ORPHEE_DEMO", "1") == "1"
-        self.session_ttl_seconds: int = int(os.getenv("ORPHEE_SESSION_TTL", "86400"))
+        self.demo_mode: bool = os.getenv("ORPHEE_DEMO", demo_default) == "1"
+        self.session_ttl_seconds: int = int(os.getenv("ORPHEE_SESSION_TTL", "43200"))
+        self.max_sessions_per_firm: int = int(os.getenv("ORPHEE_MAX_SESSIONS", "10"))
+        self.max_clients_per_firm: int = int(os.getenv("ORPHEE_MAX_CLIENTS", "200"))
+        self.auth_rate_per_min: int = int(os.getenv("ORPHEE_AUTH_RATE", "10"))
+        self.auth_email_rate_per_min: int = int(os.getenv("ORPHEE_AUTH_EMAIL_RATE", "5"))
+        self.trust_proxy: bool = os.getenv("ORPHEE_TRUST_PROXY", "0") == "1"
         self.veto_seconds: int = int(os.getenv("ORPHEE_VETO_SECONDS", "10"))
         self.default_tokens: int = int(os.getenv("ORPHEE_TOKENS", "50"))
         self.fragments: int = int(os.getenv("ORPHEE_FRAGMENTS", "5"))

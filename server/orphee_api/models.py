@@ -34,9 +34,31 @@ class Session(Base):
     __tablename__ = "sessions"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    firm_id: Mapped[str] = mapped_column(ForeignKey("firms.id", ondelete="CASCADE"), index=True)
+    # "firm" ou "notary" : deux populations d'identités distinctes
+    subject_type: Mapped[str] = mapped_column(String(16), index=True)
+    subject_id: Mapped[str] = mapped_column(String(32), index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
+
+
+class Notary(Base):
+    """Notaire ou avocat habilité à attester d'un décès.
+
+    Il possède sa propre identité et sa propre clé HMAC, chiffrée au repos.
+    Dans un déploiement réel, la clé serait dans un support matériel et la
+    signature produite côté notaire ; ici le serveur signe après authentification.
+    """
+
+    __tablename__ = "notaries"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(200))
+    office: Mapped[str] = mapped_column(String(200), default="")
+    email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(500))
+    hmac_key_enc: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active | suspended
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
 
 class Client(Base):
@@ -119,17 +141,39 @@ class Query(Base):
     __table_args__ = (UniqueConstraint("capsule_id", "idx", name="uq_query_idx"),)
 
 
+class AttestationRequest(Base):
+    """Demande d'attestation de décès adressée nominativement à un notaire."""
+
+    __tablename__ = "attestation_requests"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    capsule_id: Mapped[str] = mapped_column(ForeignKey("capsules.id", ondelete="CASCADE"), index=True)
+    notary_id: Mapped[str] = mapped_column(ForeignKey("notaries.id", ondelete="CASCADE"), index=True)
+    firm_id: Mapped[str] = mapped_column(ForeignKey("firms.id", ondelete="CASCADE"), index=True)
+    epoch: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | signed | declined
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    signed_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("capsule_id", "notary_id", name="uq_request_notary"),
+    )
+
+
 class Attestation(Base):
     __tablename__ = "attestations"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     capsule_id: Mapped[str] = mapped_column(ForeignKey("capsules.id", ondelete="CASCADE"), index=True)
-    notary: Mapped[str] = mapped_column(String(100))
+    notary_id: Mapped[str] = mapped_column(ForeignKey("notaries.id", ondelete="CASCADE"), index=True)
+    request_id: Mapped[str] = mapped_column(ForeignKey("attestation_requests.id", ondelete="CASCADE"))
     epoch: Mapped[int] = mapped_column(Integer)
     signature: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
-    __table_args__ = (UniqueConstraint("capsule_id", "notary", name="uq_attestation_notary"),)
+    __table_args__ = (
+        UniqueConstraint("capsule_id", "notary_id", name="uq_attestation_notary"),
+    )
 
 
 class Certificate(Base):

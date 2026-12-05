@@ -9,12 +9,52 @@ from pydantic import BaseModel, EmailStr, Field
 class RegisterIn(BaseModel):
     firm: str = Field(min_length=2, max_length=200)
     email: EmailStr
-    password: str = Field(min_length=8, max_length=200)
+    password: str = Field(min_length=12, max_length=200)
 
 
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
+
+
+class NotaryRegisterIn(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+    office: str = Field(default="", max_length=200)
+    email: EmailStr
+    password: str = Field(min_length=12, max_length=200)
+
+
+class NotaryLoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class NotaryOut(BaseModel):
+    id: str
+    name: str
+    office: str
+    email: str
+    status: str
+
+
+class NotaryTokenOut(BaseModel):
+    token: str
+    name: str
+    email: str
+    office: str
+    status: str
+
+
+class NotaryRequestOut(BaseModel):
+    id: str
+    status: str
+    epoch: int
+    created_at: str
+    signed_at: Optional[str] = None
+    emitter: str
+    firm: str
+    commitment: str
+    capsule_status: str
 
 
 class TokenOut(BaseModel):
@@ -50,8 +90,18 @@ class SealOut(BaseModel):
 
 
 class AttestIn(BaseModel):
-    notary: str
+    notary_email: EmailStr
     epoch: int
+
+
+class AttestationRequestOut(BaseModel):
+    id: str
+    notary_email: str
+    notary_name: str
+    status: str
+    epoch: int
+    created_at: str
+    signed_at: Optional[str] = None
 
 
 class OpenOut(BaseModel):

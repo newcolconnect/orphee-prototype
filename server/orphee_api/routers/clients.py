@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session as OrmSession
 
 from .. import models, protocol, schemas
+from ..config import settings
 from ..db import get_db
 from .auth import current_firm
 
@@ -42,6 +43,12 @@ def list_clients(firm: models.Firm = Depends(current_firm), db: OrmSession = Dep
 def create_client(body: schemas.ClientIn,
                   firm: models.Firm = Depends(current_firm),
                   db: OrmSession = Depends(get_db)):
+    count = db.scalar(
+        select(func.count()).select_from(models.Client)
+        .where(models.Client.firm_id == firm.id)
+    )
+    if count >= settings.max_clients_per_firm:
+        raise HTTPException(status_code=429, detail="quota de dossiers atteint")
     c = models.Client(firm_id=firm.id, name=body.name)
     db.add(c)
     db.flush()
