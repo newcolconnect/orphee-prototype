@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORPHÉE — la capsule mémorielle scellée</title>
+<meta name="description" content="On n'hérite pas des réponses. On hérite du droit de questionner. Capsule scellée, budget de questions fini, certificat d'effacement vérifiable.">
+<style>
+  :root{
+    --ink:#0b0d10;
+    --ink-2:#11151a;
+    --ink-3:#171c22;
+    --line:#242b33;
+    --ivory:#ece7de;
+    --ivory-dim:#a9a49b;
+    --ochre:#c6a15b;
+    --ochre-soft:#8a6f3c;
+    --green:#3d5c50;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --mono:"SFMono-Regular",ui-monospace,Consolas,"Liberation Mono",Menlo,monospace;
+    --w:1180px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+  body{
+    background:var(--ink);color:var(--ivory);
+    font:16px/1.6 var(--sans);
+    -webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+  }
+  /* grain + halo */
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.55;
+    background:
+      radial-gradient(900px 600px at 78% -10%,rgba(198,161,91,.13),transparent 60%),
+      radial-gradient(700px 500px at 8% 8%,rgba(61,92,80,.16),transparent 60%);
+  }
+  body::after{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.05;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='.5'/></svg>");
+  }
+  main,header,footer{position:relative;z-index:1}
+  a{color:inherit;text-decoration:none}
+  .wrap{max-width:var(--w);margin:0 auto;padding:0 32px}
+  .mono{font-family:var(--mono);font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--ivory-dim)}
+
+  /* ---------- header ---------- */
+  header{
+    position:sticky;top:0;z-index:40;
+    backdrop-filter:blur(14px);
+    background:rgba(11,13,16,.72);
+    border-bottom:1px solid rgba(36,43,51,.8);
+  }
+  .nav{display:flex;align-items:center;gap:40px;height:70px}
+  .brand{display:flex;align-items:center;gap:12px;font-family:var(--serif);font-size:1.05rem;letter-spacing:.32em}
+  .brand svg{width:22px;height:22px;flex:none}
+  .nav-links{display:flex;gap:28px;flex:1}
+  .nav-links a{font-size:.82rem;color:var(--ivory-dim);letter-spacing:.02em;transition:color .2s}
+  .nav-links a:hover{color:var(--ivory)}
+  .nav-cta{display:flex;gap:12px;align-items:center}
+  .btn{
+    display:inline-flex;align-items:center;gap:10px;
+    padding:11px 20px;border-radius:2px;
+    font-size:.83rem;letter-spacing:.04em;
+    border:1px solid var(--line);color:var(--ivory);
+    transition:transform .25s cubic-bezier(.2,.7,.2,1),background .25s,border-color .25s,color .25s;
+    will-change:transform;
+  }
+  .btn:hover{transform:translateY(-1px)}
+  .btn-gold{background:var(--ochre);border-color:var(--ochre);color:#14100a;font-weight:600}
+  .btn-gold:hover{background:#d5b26c;border-color:#d5b26c}
+  .btn-ghost:hover{border-color:var(--ochre-soft);color:var(--ochre)}
+
+  /* ---------- hero ---------- */
+  .hero{padding:110px 0 90px;display:grid;grid-template-columns:1.35fr .8fr;gap:70px;align-items:center}
+  .eyebrow{display:flex;align-items:center;gap:12px;margin-bottom:34px}
+  .eyebrow i{width:6px;height:6px;border-radius:50%;background:var(--ochre);box-shadow:0 0 0 4px rgba(198,161,91,.12)}
+  h1{
+    font-family:var(--serif);font-weight:400;
+    font-size:clamp(2.4rem,4.6vw,4.15rem);
+    line-height:1.06;letter-spacing:-.022em;
+  }
+  h1 em{font-style:italic;color:var(--ochre)}
+  .lead{margin:32px 0 40px;max-width:34rem;color:#c9c4ba;font-size:1.03rem}
+  .hero-actions{display:flex;gap:14px;flex-wrap:wrap}
+  .hero-meta{display:flex;gap:34px;margin-top:52px;padding-top:26px;border-top:1px solid var(--line)}
+  .hero-meta div{display:flex;flex-direction:column;gap:4px}
+  .hero-meta strong{font-family:var(--serif);font-size:1.4rem;font-weight:400;color:var(--ivory)}
+  .hero-meta span{font-family:var(--mono);font-size:.64rem;letter-spacing:.16em;text-transform:uppercase;color:var(--ivory-dim)}
+
+  /* sceau */
+  .seal{position:relative;width:100%;aspect-ratio:1;max-width:380px;margin:0 auto;display:grid;place-items:center}
+  .seal-ring{position:absolute;border-radius:50%;border:1px solid var(--line)}
+  .seal-ring:nth-child(1){inset:0;border-color:rgba(198,161,91,.28)}
+  .seal-ring:nth-child(2){inset:11%;border-color:rgba(236,231,222,.10)}
+  .seal-ring:nth-child(3){inset:23%;border-color:rgba(198,161,91,.20)}
+  .seal-ring:nth-child(4){inset:35%;border-color:rgba(236,231,222,.08)}
+  .seal-sweep{
+    position:absolute;inset:0;border-radius:50%;
+    background:conic-gradient(from 0deg,transparent 0 78%,rgba(198,161,91,.30) 88%,transparent 96%);
+    animation:sweep 9s linear infinite;
+  }
+  @keyframes sweep{to{transform:rotate(360deg)}}
+  .seal-core{
+    position:relative;z-index:2;width:38%;aspect-ratio:1;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#1b2129,#0d1013 70%);
+    border:1px solid rgba(198,161,91,.35);
+    display:grid;place-items:center;text-align:center;
+    box-shadow:0 0 60px rgba(198,161,91,.12),inset 0 1px 0 rgba(255,255,255,.04);
+  }
+  .seal-core b{font-family:var(--serif);font-weight:400;font-size:1.5rem;letter-spacing:.22em;color:var(--ochre)}
+  .seal-core small{font-family:var(--mono);font-size:.55rem;letter-spacing:.24em;color:var(--ivory-dim);text-transform:uppercase}
+
+  /* ---------- sections ---------- */
+  section{border-top:1px solid var(--line);padding:96px 0}
+  .sec-head{display:grid;grid-template-columns:200px 1fr;gap:60px;margin-bottom:64px}
+  .sec-head h2{font-family:var(--serif);font-weight:400;font-size:clamp(1.7rem,2.6vw,2.5rem);line-height:1.2;letter-spacing:-.015em}
+  .sec-head p{color:var(--ivory-dim);max-width:34rem;margin-top:16px;font-size:.98rem}
+
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line)}
+  .step{background:var(--ink);padding:38px 30px;position:relative;transition:background .3s}
+  .step:hover{background:var(--ink-2)}
+  .step .n{font-family:var(--mono);font-size:.68rem;color:var(--ochre);letter-spacing:.18em}
+  .step h3{font-family:var(--serif);font-weight:400;font-size:1.35rem;margin:18px 0 12px}
+  .step p{color:var(--ivory-dim);font-size:.92rem}
+
+  .proofs{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border:1px solid var(--line)}
+  .proof{background:var(--ink);padding:34px 32px}
+  .proof .tag{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:.64rem;letter-spacing:.16em;text-transform:uppercase;color:var(--ochre);margin-bottom:16px}
+  .proof .tag::before{content:"";width:18px;height:1px;background:var(--ochre)}
+  .proof h3{font-family:var(--serif);font-weight:400;font-size:1.2rem;margin-bottom:10px}
+  .proof p{color:var(--ivory-dim);font-size:.9rem}
+  .proof .no{margin-top:14px;font-family:var(--mono);font-size:.68rem;color:#6f6a62;letter-spacing:.04em}
+
+  .grid-arch{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line)}
+  .arch{background:var(--ink);padding:28px 24px;min-height:190px;display:flex;flex-direction:column;justify-content:space-between}
+  .arch .k{font-family:var(--mono);font-size:.62rem;letter-spacing:.16em;text-transform:uppercase;color:#6f6a62}
+  .arch h4{font-family:var(--serif);font-weight:400;font-size:1.05rem;margin:10px 0 8px}
+  .arch p{font-size:.82rem;color:var(--ivory-dim)}
+  .arch .sym{font-family:var(--mono);color:var(--ochre);font-size:.8rem;margin-top:14px}
+
+  .stack{display:flex;flex-wrap:wrap;gap:10px;margin-top:40px}
+  .chip{font-family:var(--mono);font-size:.68rem;letter-spacing:.08em;color:var(--ivory-dim);border:1px solid var(--line);padding:7px 12px;border-radius:2px}
+
+  /* dev */
+  .dev{display:grid;grid-template-columns:1.05fr .95fr;gap:1px;background:var(--line);border:1px solid var(--line)}
+  .dev-pane{background:var(--ink);padding:0}
+  .dev-title{padding:18px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  .dev-title span{font-family:var(--mono);font-size:.64rem;letter-spacing:.16em;text-transform:uppercase;color:#6f6a62}
+  .copy{font-family:var(--mono);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;color:var(--ivory-dim);background:none;border:1px solid var(--line);padding:5px 10px;cursor:pointer;border-radius:2px}
+  .copy:hover{color:var(--ochre);border-color:var(--ochre-soft)}
+  pre{padding:24px;overflow:auto;font-family:var(--mono);font-size:.76rem;line-height:1.85;color:#c9c4ba}
+  pre .c{color:#6f6a62}
+  pre .s{color:#a8c3a0}
+  pre .f{color:var(--ochre)}
+  pre .k{color:#8ba9c7}
+  table{width:100%;border-collapse:collapse;font-size:.82rem}
+  th,.ep{padding:13px 22px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{font-family:var(--mono);font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:#6f6a62;font-weight:400}
+  td{border-bottom:1px solid var(--line)}
+  .ep{font-family:var(--mono);font-size:.72rem;color:var(--ochre);white-space:nowrap}
+  td.d{color:var(--ivory-dim);padding:13px 22px}
+  tr:last-child td,tr:last-child .ep{border-bottom:none}
+
+  /* accès */
+  .access{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line)}
+  .access-card{background:var(--ink);padding:44px 40px;display:flex;flex-direction:column;gap:18px;transition:background .3s}
+  .access-card:hover{background:var(--ink-2)}
+  .access-card h3{font-family:var(--serif);font-weight:400;font-size:1.5rem}
+  .access-card p{color:var(--ivory-dim);font-size:.92rem;flex:1}
+  .access-card .cred{font-family:var(--mono);font-size:.72rem;color:#8f8a82;line-height:2}
+  .access-card .cred b{color:var(--ivory);font-weight:500}
+
+  footer{border-top:1px solid var(--line);padding:48px 0 64px}
+  .foot{display:flex;justify-content:space-between;gap:30px;align-items:flex-start;flex-wrap:wrap}
+  .foot p{color:#6f6a62;font-size:.8rem;max-width:38rem}
+  .foot .mono{color:#6f6a62}
+
+  /* reveal */
+  .rv{opacity:0;transform:translateY(18px);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1)}
+  .rv.in{opacity:1;transform:none}
+
+  @media(max-width:980px){
+    .hero{grid-template-columns:1fr;padding:70px 0 60px;gap:50px}
+    .sec-head{grid-template-columns:1fr;gap:18px}
+    .steps,.proofs,.grid-arch,.dev,.access{grid-template-columns:1fr}
+    .nav-links{display:none}
+    section{padding:70px 0}
+    .wrap{padding:0 22px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top" aria-label="ORPHÉE">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.2" stroke="#c6a15b" stroke-width="1" opacity=".9"/>
+        <circle cx="12" cy="12" r="5.4" stroke="#ece7de" stroke-width=".8" opacity=".45"/>
+        <circle cx="12" cy="12" r="1.7" fill="#c6a15b"/>
+      </svg>
+      ORPHÉE
+    </a>
+    <nav class="nav-links">
+      <a href="#protocole">Protocole</a>
+      <a href="#preuves">Preuves</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#developpeurs">Développeurs</a>
+      <a href="#acces">Accès</a>
+    </nav>
+    <div class="nav-cta">
+      <a class="btn btn-ghost" href="http://127.0.0.1:8123/#/verifier">Vérifier une capsule</a>
+      <a class="btn btn-gold" href="http://127.0.0.1:8123/">Entrer dans la plateforme</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- HERO -->
+  <div class="wrap hero">
+    <div>
+      <p class="eyebrow mono"><i></i>Mémoire scellée · transmission souveraine</p>
+      <h1>On n'hérite pas des réponses.<br><em>On hérite du droit de questionner.</em></h1>
+      <p class="lead">
+        ORPHÉE scelle une mémoire personnelle dans une capsule non copiable.
+        Les héritiers reçoivent un budget de questions fini, chaque réponse est
+        signée, et l'extinction laisse un certificat d'effacement que n'importe
+        qui peut vérifier — sans avoir jamais vu la donnée.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-gold" href="http://127.0.0.1:8123/">Ouvrir un cabinet</a>
+        <a class="btn btn-ghost" href="#protocole">Lire le protocole <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="hero-meta">
+        <div><strong>N</strong><span>jetons finis</span></div>
+        <div><strong>k/n</strong><span>fragments Shamir</span></div>
+        <div><strong>m</strong><span>notaires requis</span></div>
+        <div><strong>0</strong><span>contenu exporté</span></div>
+      </div>
+    </div>
+    <div class="seal" aria-hidden="true">
+      <div class="seal-ring"></div>
+      <div class="seal-ring"></div>
+      <div class="seal-ring"></div>
+      <div class="seal-ring"></div>
+      <div class="seal-sweep"></div>
+      <div class="seal-core">
+        <div>
+          <b>◯</b><br>
+          <small>scellée</small>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROTOCOLE -->
+  <section id="protocole">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="mono">01 — Protocole</p>
+        <div>
+          <h2>Trois gestes, un seul principe : transmettre la connaissance sans transmettre la donnée.</h2>
+          <p>Le cabinet scelle. Les notaires attestent. Les héritiers interrogent. Aucune étape ne révèle le texte, les poids ou les questions posées.</p>
+        </div>
+      </div>
+      <div class="steps rv">
+        <article class="step">
+          <p class="n">ÉTAPE 01</p>
+          <h3>Sceller</h3>
+          <p>Le texte de vie est chiffré au repos, découpé en fragments k/n et engagé par un SHA-256 publié. L'existence est prouvable, le contenu ne l'est pas.</p>
+        </article>
+        <article class="step">
+          <p class="n">ÉTAPE 02</p>
+          <h3>Attester</h3>
+          <p>Chaque notaire reçoit une demande nominative, voit l'émetteur et l'engagement — jamais le texte. Il signe de sa clé propre. Le veto court dès la première signature.</p>
+        </article>
+        <article class="step">
+          <p class="n">ÉTAPE 03</p>
+          <h3>Interroger</h3>
+          <p>Le quorum atteint, la capsule s'ouvre. Chaque question brûle un jeton de façon irréversible. À zéro : les fragments sont détruits et un certificat public est émis.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- PREUVES -->
+  <section id="preuves">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="mono">02 — Ce qui est prouvé</p>
+        <div>
+          <h2>Quatre preuves, chacune mesurable dans le journal.</h2>
+          <p>Le produit ne vend pas une promesse de confidentialité : il produit des artefacts vérifiables — un engagement, un jeton, une signature, un certificat.</p>
+        </div>
+      </div>
+      <div class="proofs rv">
+        <article class="proof">
+          <span class="tag">Existence</span>
+          <h3>Le legs est authentique et complet</h3>
+          <p>L'engagement SHA-256 publié au scellement lie le texte, la clé de signature et le budget. Toute altération postérieure casse la vérification.</p>
+          <p class="no">n'expose pas : le contenu</p>
+        </article>
+        <article class="proof">
+          <span class="tag">Fidélité</span>
+          <h3>La réponse vient de la capsule</h3>
+          <p>Chaque réponse porte une signature HMAC de la capsule, calculée sur l'index, l'empreinte de la question et le jeton brûlé.</p>
+          <p class="no">n'expose pas : le modèle, le texte</p>
+        </article>
+        <article class="proof">
+          <span class="tag">Budget</span>
+          <h3>Ni copie, ni recharge, ni rejeu</h3>
+          <p>Les jetons sont une chaîne de hachage à sens unique : brûler t<sub>i</sub> est public et vérifiable, prédire t<sub>i+1</sub> est impossible.</p>
+          <p class="no">n'expose pas : les questions posées</p>
+        </article>
+        <article class="proof">
+          <span class="tag">Effacement</span>
+          <h3>Aucun seuil ne subsiste</h3>
+          <p>La fermeture détruit les fragments et scelle un certificat : engagements publiés, nombre de réponses, fragments détruits, attestation de la capsule.</p>
+          <p class="no">n'expose pas : ce qui a été effacé</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ARCHITECTURE -->
+  <section id="architecture">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="mono">03 — Architecture</p>
+        <div>
+          <h2>Deux identités, un seul protocole, zéro confiance implicite.</h2>
+          <p>Le cabinet et le notaire sont des populations séparées : jetons distincts, portails distincts, droits disjoints. Le quorum ne compte que des signatures valides de notaires actifs — jamais des noms saisis.</p>
+        </div>
+      </div>
+      <div class="grid-arch rv">
+        <article class="arch">
+          <div>
+            <p class="k">Acteur A</p>
+            <h4>Cabinet</h4>
+            <p>Scelle, adresse les demandes, ouvre, interroge, ferme. Ne signe jamais.</p>
+          </div>
+          <p class="sym">/api/clients</p>
+        </article>
+        <article class="arch">
+          <div>
+            <p class="k">Acteur B</p>
+            <h4>Notaire</h4>
+            <p>Reçoit ses demandes nominatives, atteste ou refuse. Ne voit jamais le texte.</p>
+          </div>
+          <p class="sym">/api/notaries</p>
+        </article>
+        <article class="arch">
+          <div>
+            <p class="k">Objet</p>
+            <h4>Capsule</h4>
+            <p>Chiffrée au repos, engagée publiquement, fragmentée k/n, budget figé.</p>
+          </div>
+          <p class="sym">sha256 · GF(p)</p>
+        </article>
+        <article class="arch">
+          <div>
+            <p class="k">Artefact</p>
+            <h4>Certificat</h4>
+            <p>Émis à la fermeture, vérifiable sans compte par n'importe quel tiers.</p>
+          </div>
+          <p class="sym">/public/capsules</p>
+        </article>
+      </div>
+      <div class="stack rv">
+        <span class="chip">FastAPI</span>
+        <span class="chip">SQLAlchemy 2</span>
+        <span class="chip">SQLite → PostgreSQL</span>
+        <span class="chip">SHA-256</span>
+        <span class="chip">HMAC-SHA256</span>
+        <span class="chip">Shamir GF(2²⁵⁶−2³²−977)</span>
+        <span class="chip">PBKDF2 240k</span>
+        <span class="chip">sessions typées firm|notary</span>
+        <span class="chip">rate limiting</span>
+        <span class="chip">journal d'audit</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- DEVELOPPEURS -->
+  <section id="developpeurs">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="mono">04 — Développeurs</p>
+        <div>
+          <h2>Une API qui dit la vérité sur ce qu'elle fait.</h2>
+          <p>Pas de fausse preuve ZK : le journal est signé, le budget est une chaîne de hachage, les fragments sont un vrai partage de secret. Chaque refus est explicite, chaque état est lisible.</p>
+        </div>
+      </div>
+
+      <div class="dev rv">
+        <div class="dev-pane">
+          <div class="dev-title">
+            <span>POST /api/clients/{id}/ask</span>
+            <button class="copy" data-copy='curl -s -X POST http://127.0.0.1:8123/api/clients/$CID/ask -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"question\":\"Où est la bague ?\"}"'>copier</button>
+          </div>
+<pre><span class="c">// une question = un jeton brûlé, une réponse signée</span>
+{
+  <span class="k">"index"</span>: <span class="s">0</span>,
+  <span class="k">"question_hash"</span>: <span class="s">"9f2c…"</span>,
+  <span class="k">"answer"</span>: <span class="s">"La bague turquoise est dans le coffre de la banque de Bordeaux."</span>,
+  <span class="k">"token"</span>: <span class="s">"fdcb38998b…"</span>,      <span class="c">// H^n(t) == racine publiée</span>
+  <span class="k">"signature"</span>: <span class="s">"10cb5f6e92…"</span>   <span class="c">// HMAC de la capsule</span>
+}</pre>
+        </div>
+        <div class="dev-pane">
+          <div class="dev-title"><span>Endpoints</span><span>9 routes publiques / 18 protégées</span></div>
+          <table>
+            <tbody>
+              <tr><td class="ep">POST /api/auth/register</td><td class="d">créer un cabinet</td></tr>
+              <tr><td class="ep">POST /api/notaries/login</td><td class="d">jeton notaire distinct</td></tr>
+              <tr><td class="ep">POST /api/clients/{id}/seal</td><td class="d">sceller, fixer N</td></tr>
+              <tr><td class="ep">POST …/attestation-requests</td><td class="d">demande nominative</td></tr>
+              <tr><td class="ep">POST /api/notaries/requests/{id}/sign</td><td class="d">signer le décès</td></tr>
+              <tr><td class="ep">POST /api/clients/{id}/open</td><td class="d">quorum + veto</td></tr>
+              <tr><td class="ep">POST /api/clients/{id}/ask</td><td class="d">brûler un jeton</td></tr>
+              <tr><td class="ep">GET /public/capsules/{id}</td><td class="d">vérification sans compte</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ACCES -->
+  <section id="acces">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="mono">05 — Accès</p>
+        <div>
+          <h2>La plateforme est en ligne sur cette machine.</h2>
+          <p>Deux portails, deux identités. Les identifiants sont dans le fichier <span class="mono" style="letter-spacing:.04em;text-transform:none">orphee credentiel.txt</span> du bureau.</p>
+        </div>
+      </div>
+      <div class="access rv">
+        <article class="access-card">
+          <p class="mono">Espace cabinet</p>
+          <h3>Notaires &amp; avocats en successions</h3>
+          <p>Créer un client, sceller son texte, adresser les demandes, ouvrir, interroger, fermer.</p>
+          <p class="cred">
+            <b>cab@demo.fr</b><br>
+            mot de passe <b>motdepasse123</b>
+          </p>
+          <a class="btn btn-gold" href="http://127.0.0.1:8123/">Entrer dans le cabinet</a>
+        </article>
+        <article class="access-card">
+          <p class="mono">Portail notaire</p>
+          <h3>Attestation de décès</h3>
+          <p>Recevoir les demandes qui vous sont adressées, vérifier l'émetteur et l'engagement, signer ou refuser.</p>
+          <p class="cred">
+            <b>me0@demo.fr</b><br>
+            mot de passe <b>motdepasse123</b>
+          </p>
+          <a class="btn btn-ghost" href="http://127.0.0.1:8123/#/notaire">Ouvrir le portail notaire</a>
+        </article>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <p class="mono" style="margin-bottom:14px">ORPHÉE</p>
+      <p>Prototype de démonstration. La cryptographie est réelle (SHA-256, HMAC, partage de Shamir) ; l'interface et les comptes sont une démonstration locale. La preuve de fidélité est un journal signé, pas une preuve ZK d'inférence — c'est dit, et c'est le prochain chantier.</p>
+    </div>
+    <p class="mono">site local · 127.0.0.1:8081</p>
+  </div>
+</footer>
+
+<script>
+  // révélations au scroll
+  const els = document.querySelectorAll('.rv');
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+    }, { rootMargin: '0px 0px -10% 0px', threshold: 0.08 });
+    els.forEach((el) => io.observe(el));
+  } else {
+    els.forEach((el) => el.classList.add('in'));
+  }
+  // copie
+  document.querySelectorAll('.copy').forEach((b) => {
+    b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'copié'; }
+      catch (_) { b.textContent = 'ctrl+c'; }
+      setTimeout(() => { b.textContent = 'copier'; }, 1600);
+    });
+  });
+</script>
+</body>
+</html>
