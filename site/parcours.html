@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORPHÉE — parcours guidé</title>
+<style>
+  :root{
+    --ink:#0b0d10;--ink2:#11151a;--line:#242b33;
+    --ivory:#ece7de;--dim:#a9a49b;--ochre:#c6a15b;
+    --green:#5f8f78;--red:#b4544a;--blue:#7d9ab8;
+    --serif:"Iowan Old Style",Palatino,Georgia,serif;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --mono:"SFMono-Regular",Consolas,Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--ink);color:var(--ivory);font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+  a{color:inherit;text-decoration:none}
+  .mono{font-family:var(--mono);font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+
+  header{height:64px;border-bottom:1px solid var(--line);display:flex;align-items:center;
+    padding:0 24px;gap:22px;position:sticky;top:0;background:rgba(11,13,16,.86);backdrop-filter:blur(12px);z-index:20}
+  .brand{font-family:var(--serif);letter-spacing:.3em;font-size:.95rem}
+  .brand i{display:inline-block;width:9px;height:9px;border-radius:50%;border:1px solid var(--ochre);margin-right:10px;vertical-align:middle}
+  .topnav{display:flex;gap:18px;flex:1}
+  .topnav a{font-size:.8rem;color:var(--dim)}
+  .topnav a:hover{color:var(--ivory)}
+  .timer{font-family:var(--mono);font-size:.7rem;color:var(--dim)}
+
+  .shell{display:grid;grid-template-columns:290px 1fr 330px;min-height:calc(100vh - 64px)}
+  /* timeline */
+  .timeline{border-right:1px solid var(--line);padding:22px 14px;overflow:auto}
+  .grp{margin-bottom:18px}
+  .grp h4{font-family:var(--mono);font-size:.6rem;letter-spacing:.16em;text-transform:uppercase;color:#6f6a62;margin:0 10px 8px}
+  .stepbtn{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:none;border:0;
+    color:var(--dim);padding:9px 10px;border-radius:3px;cursor:pointer;font:inherit;transition:background .2s,color .2s}
+  .stepbtn:hover{background:#141920;color:var(--ivory)}
+  .stepbtn.on{background:#171d24;color:var(--ivory)}
+  .stepbtn .num{font-family:var(--mono);font-size:.62rem;color:#6f6a62;padding-top:3px;min-width:16px}
+  .stepbtn.on .num{color:var(--ochre)}
+  .stepbtn .t{font-size:.84rem;line-height:1.35}
+  .done .num{color:var(--green)!important}
+
+  /* scène */
+  .stage{padding:32px 40px 24px;display:flex;flex-direction:column;gap:18px;overflow:auto}
+  .scene-meta{display:flex;gap:14px;align-items:center}
+  .role{font-family:var(--mono);font-size:.6rem;letter-spacing:.14em;text-transform:uppercase;
+    padding:4px 9px;border:1px solid var(--line);border-radius:2px;color:var(--dim)}
+  .role.cabinet{color:var(--ochre);border-color:#4a3b22}
+  .role.notaire{color:var(--blue);border-color:#2b3a49}
+  .role.heritier{color:var(--green);border-color:#2b4438}
+  .scene h2{font-family:var(--serif);font-weight:400;font-size:1.75rem;line-height:1.25;letter-spacing:-.01em}
+  .scene p.narr{color:#c9c4ba;max-width:56ch}
+  .visual{border:1px solid var(--line);border-radius:4px;background:linear-gradient(180deg,#0f1318,#0c1014);padding:22px;min-height:250px;
+    display:flex;flex-direction:column;gap:14px;justify-content:center;position:relative;overflow:hidden}
+  .row{display:flex;align-items:center;gap:12px}
+  .card{border:1px solid var(--line);background:#0e1216;border-radius:3px;padding:12px 14px;flex:1}
+  .card .k{font-family:var(--mono);font-size:.58rem;letter-spacing:.14em;text-transform:uppercase;color:#6f6a62}
+  .card .v{font-size:.92rem;margin-top:4px}
+  .hash{font-family:var(--mono);font-size:.74rem;color:var(--ochre);word-break:break-all}
+  .bar{height:6px;background:#1b2129;border-radius:3px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--ochre);transition:width .6s cubic-bezier(.2,.7,.2,1)}
+  .tokens{display:flex;gap:5px;flex-wrap:wrap}
+  .tok{width:13px;height:19px;border:1px solid #3a3121;border-radius:2px;background:#1d1810;transition:all .35s}
+  .tok.burned{border-color:#2b3138;background:#12161a;opacity:.45;transform:scale(.84)}
+  .badge{font-family:var(--mono);font-size:.6rem;letter-spacing:.1em;text-transform:uppercase;
+    padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+  .badge.ok{color:var(--green);border-color:#2b4438}
+  .badge.no{color:var(--red);border-color:#4a2a27}
+  .badge.wait{color:var(--ochre);border-color:#4a3b22}
+  .sig{font-family:var(--mono);font-size:.7rem;color:#8f8a82}
+  .lock{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;border:1px solid #4a3b22;color:var(--ochre);font-size:1.4rem}
+  .pill{display:inline-flex;gap:8px;align-items:center;font-family:var(--mono);font-size:.66rem;color:var(--dim);
+    border:1px solid var(--line);padding:5px 10px;border-radius:2px}
+  .say{border-left:2px solid var(--ochre);padding:8px 0 8px 14px;color:#d8d2c7;font-size:.94rem;font-style:italic}
+
+  /* contrôles */
+  .controls{border-top:1px solid var(--line);padding:14px 40px;display:flex;align-items:center;gap:16px}
+  .ctrl{background:none;border:1px solid var(--line);color:var(--ivory);border-radius:2px;
+    padding:8px 14px;font-size:.82rem;cursor:pointer;transition:border-color .2s,color .2s}
+  .ctrl:hover{border-color:#4a3b22;color:var(--ochre)}
+  .ctrl.primary{background:var(--ochre);border-color:var(--ochre);color:#14100a;font-weight:600;min-width:96px}
+  .progress{flex:1;height:3px;background:#1b2129;border-radius:2px;overflow:hidden}
+  .progress i{display:block;height:100%;width:0;background:var(--ochre);transition:width .3s linear}
+  .prognum{font-family:var(--mono);font-size:.68rem;color:var(--dim);min-width:64px;text-align:right}
+
+  /* inspecteur */
+  .inspector{border-left:1px solid var(--line);padding:24px 20px;display:flex;flex-direction:column;gap:20px;overflow:auto}
+  .inspector h3{font-family:var(--mono);font-size:.62rem;letter-spacing:.16em;text-transform:uppercase;color:#6f6a62;font-weight:400}
+  .checks{display:flex;flex-direction:column;gap:10px}
+  .check{display:flex;gap:9px;font-size:.84rem;color:#bdb8ae}
+  .check b{color:var(--ivory);font-weight:500}
+  .check .dot{width:7px;height:7px;border-radius:50%;background:var(--green);margin-top:7px;flex:none}
+  .check .dot.no{background:var(--red)}
+  .check .dot.w{background:var(--ochre)}
+  .gotolink{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);
+    padding:10px 12px;border-radius:3px;font-size:.82rem;color:var(--ivory);transition:border-color .2s}
+  .gotolink:hover{border-color:#4a3b22;color:var(--ochre)}
+  .aside-note{font-size:.78rem;color:#6f6a62;line-height:1.7}
+
+  @media(max-width:1080px){
+    .shell{grid-template-columns:1fr}
+    .timeline{order:2;border-right:0;border-top:1px solid var(--line);max-height:240px}
+    .inspector{order:3;border-left:0;border-top:1px solid var(--line)}
+    .stage{padding:24px 20px}
+    .controls{padding:12px 20px;flex-wrap:wrap}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <a class="brand" href="/"><i></i>ORPHÉE</a>
+  <nav class="topnav">
+    <a href="/">Vitrine</a>
+    <a href="http://127.0.0.1:8123/">Plateforme</a>
+    <a href="http://127.0.0.1:8123/#/notaire">Portail notaire</a>
+  </nav>
+  <span class="timer" id="timer">—</span>
+</header>
+
+<div class="shell">
+  <aside class="timeline" id="timeline"></aside>
+
+  <main class="stage">
+    <div class="scene" id="scene"></div>
+  </main>
+
+  <aside class="inspector" id="inspector"></aside>
+</div>
+
+<div class="controls">
+  <button class="ctrl" id="prev">← Précédent</button>
+  <button class="ctrl primary" id="play">Lecture</button>
+  <button class="ctrl" id="next">Suivant →</button>
+  <div class="progress"><i id="bar"></i></div>
+  <span class="prognum" id="prognum">1 / 12</span>
+</div>
+
+<script>
+"use strict";
+
+/* ---------- scénario ---------- */
+const SCENES = [
+  {
+    role: "cabinet", label: "Le client confie sa mémoire",
+    title: "Tout commence par une lettre",
+    narr: "L'avocat ou le notaire reçoit un texte de vie : des lettres, des consignes, des récits. À ce stade, rien n'est encore protégé. Le cabinet crée le dossier du client dans la plateforme.",
+    visual: `
+      <div class="row">
+        <div class="card"><div class="k">Client</div><div class="v">Margaret H., 74 ans</div></div>
+        <div class="card"><div class="k">Dossier</div><div class="v">Succession · trust révocable</div></div>
+      </div>
+      <div class="card"><div class="k">Texte de vie</div>
+        <div class="v" style="font-size:.84rem;color:#a9a49b">« Je suis née à Bordeaux en 1951… la bague turquoise est dans le coffre… ma recette de poulet au citron… »</div></div>
+      <span class="pill">Fichier local · aucune donnée envoyée à un tiers</span>`,
+    checks: [
+      ["Identité du cabinet authentifiée", "ok"],
+      ["Le texte n'est pas encore chiffré", "w"],
+    ],
+    link: ["Ouvrir le cabinet", "http://127.0.0.1:8123/#/connexion"],
+    note: "La plateforme applique une limite de tentatives par adresse : le formulaire de connexion est protégé dès l'ouverture.",
+  },
+  {
+    role: "cabinet", label: "Sceller la capsule",
+    title: "Le texte devient une capsule",
+    narr: "Le cabinet scelle. Le serveur chiffre le texte au repos, calcule un engagement SHA-256 qui le lie au texte et à la clé de signature, puis découpe le secret en fragments. Le contenu ne sera plus jamais lisible en clair par l'interface.",
+    visual: `
+      <div class="row">
+        <div class="lock">◯</div>
+        <div style="flex:1">
+          <div class="card"><div class="k">Engagement publié</div><div class="hash">9f2c4b1e…7d3a · SHA-256</div></div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="card"><div class="k">Fragments</div><div class="v">5 parts · seuil 3</div></div>
+        <div class="card"><div class="k">Jetons</div><div class="v">N = 50, figés</div></div>
+      </div>
+      <span class="pill">texte chiffré · fragments Shamir sur GF(p)</span>`,
+    checks: [
+      ["Engagement SHA-256 calculé", "ok"],
+      ["Budget N figé et non modifiable", "ok"],
+      ["Texte chiffré au repos", "ok"],
+      ["Le texte n'est plus accessible via l'API", "ok"],
+    ],
+    link: ["Voir un dossier scellé", "http://127.0.0.1:8123/#/cabinet"],
+    note: "L'engagement est la preuve d'existence : si quelqu'un modifie le texte après coup, le hash ne correspond plus. La vérification est publique.",
+  },
+  {
+    role: "cabinet", label: "Le budget et sa racine",
+    title: "N questions, pas une de plus",
+    narr: "Les jetons sont une chaîne de hachage : t₀ = Hⁿ(s) est publié comme racine, et chaque jeton consommé est révélé. Brûler est vérifiable, prédire le jeton suivant est impossible. C'est la rareté qui donne son prix à la question.",
+    visual: `
+      <div class="tokens">${Array.from({length:50},(_,i)=>`<span class="tok" data-i="${i}"></span>`).join("")}</div>
+      <div class="bar"><i style="width:100%"></i></div>
+      <div class="row"><span class="mono">50 / 50 disponibles</span><span class="mono" style="margin-left:auto">racine publiée</span></div>`,
+    checks: [
+      ["Chaîne de hachage à sens unique", "ok"],
+      ["Recharge impossible côté client", "ok"],
+      ["Vérification publique de chaque jeton", "ok"],
+    ],
+    link: ["Vérifier une capsule", "http://127.0.0.1:8123/#/verifier"],
+    note: "Le solde est public : un héritier peut prouver combien de questions ont été posées sans jamais révéler lesquelles.",
+  },
+  {
+    role: "cabinet", label: "La tentative sans quorum",
+    title: "Le mort ne décide pas seul de parler",
+    narr: "Tant que la capsule est scellée, l'ouverture est refusée. Le serveur répond 409 et explique pourquoi. Aucune interface, aucun bouton, aucun client HTTP ne peut contourner cette règle : elle est dans le protocole.",
+    visual: `
+      <div class="card"><div class="k">POST /api/clients/{id}/open</div>
+        <div class="v mono" style="color:#b4544a;font-size:.8rem">409 · quorum non atteint : 0 / 3</div></div>
+      <div class="row"><span class="badge no">refusé</span><span class="pill">la capsule reste scellée</span></div>`,
+    checks: [
+      ["Règle appliquée côté serveur, pas dans le navigateur", "ok"],
+      ["Message d'erreur explicite et auditable", "ok"],
+    ],
+    link: ["Espace cabinet", "http://127.0.0.1:8123/#/cabinet"],
+    note: "C'est la différence entre un produit et une maquette : le refus ne dépend pas de l'écran.",
+  },
+  {
+    role: "cabinet", label: "Demander l'attestation",
+    title: "Une demande nominative, pas un clic générique",
+    narr: "Le cabinet choisit un notaire inscrit et lui adresse une demande nominative pour cette capsule. Il ne peut pas inventer un nom : la demande doit viser une identité notariale existante et active.",
+    visual: `
+      <div class="card"><div class="k">Demande adressée à</div><div class="v">Me Durand · Étude Durand</div></div>
+      <div class="card"><div class="k">Portée</div><div class="v">Capsule Margaret H. · époque 1</div></div>
+      <div class="row"><span class="badge wait">en attente de signature</span></div>`,
+    checks: [
+      ["Le notaire existe et son compte est actif", "ok"],
+      ["Demande liée à une capsule précise", "ok"],
+      ["Un notaire inconnu renvoie 404", "ok"],
+    ],
+    link: ["Espace cabinet", "http://127.0.0.1:8123/#/cabinet"],
+    note: "Le cabinet ne signe jamais : il ne peut produire que des demandes. Le pouvoir d'attester appartient à une autre population d'identités.",
+  },
+  {
+    role: "notaire", label: "Le notaire reçoit la demande",
+    title: "Il voit l'émetteur, jamais le texte",
+    narr: "Sur son portail, le notaire voit qui est l'émetteur, quel cabinet a demandé, l'engagement de la capsule et l'époque. Il ne voit ni la lettre, ni les questions futures. C'est le strict nécessaire pour décider.",
+    visual: `
+      <div class="card"><div class="k">Demande</div>
+        <div class="v">Margaret H. · Cabinet Holloway</div>
+        <div class="sig">engagement 9f2c…7d3a · époque 1</div></div>
+      <div class="row"><span class="pill">texte scellé : inaccessible</span><span class="pill">questions futures : inconnues</span></div>`,
+    checks: [
+      ["Aucun champ ne contient le texte de vie", "ok"],
+      ["Le notaire ne voit que ses propres demandes", "ok"],
+      ["Un cabinet ne peut pas lire le portail notaire", "ok"],
+    ],
+    link: ["Portail notaire", "http://127.0.0.1:8123/#/notaire"],
+    note: "La séparation est testée dans les deux sens : le jeton du cabinet est refusé sur les routes notaire, et inversement.",
+  },
+  {
+    role: "notaire", label: "Il signe — ou refuse",
+    title: "Une signature liée à une identité",
+    narr: "En signant, le notaire produit une attestation calculée avec sa clé propre, liée à la capsule et à l'époque. Refuser est aussi un acte enregistré. Une demande ne peut pas être signée par un autre notaire.",
+    visual: `
+      <div class="card"><div class="k">Signature</div><div class="sig">HMAC(k_notaire, « death:capsule:époque »)</div>
+        <div class="sig" style="color:#5f8f78">a41f…c92e · valide</div></div>
+      <div class="row"><span class="badge ok">signée</span><span class="pill">journal d'audit : notary_sign</span></div>`,
+    checks: [
+      ["Signature vérifiable avec la clé du notaire", "ok"],
+      ["Notaire suspendu : 403", "ok"],
+      ["Signature par un tiers : 404", "ok"],
+    ],
+    link: ["Portail notaire", "http://127.0.0.1:8123/#/notaire"],
+    note: "Le quorum compte des signatures valides de notaires actifs — pas des noms saisis dans un formulaire.",
+  },
+  {
+    role: "notaire", label: "Le quorum se forme",
+    title: "Trois signatures, une seule vérité",
+    narr: "Trois notaires sur quatre signent. Le compteur d'attestations ne bouge que pour des signatures valides. Si l'un refuse, le quorum n'est pas atteint et la capsule reste fermée.",
+    visual: `
+      <div class="bar"><i style="width:100%"></i></div>
+      <div class="row"><span class="mono">3 / 3 attestations valides</span><span class="badge ok">quorum atteint</span></div>
+      <div class="row">
+        <div class="card"><div class="k">Me Durand</div><div class="sig">signée</div></div>
+        <div class="card"><div class="k">Me Lefèvre</div><div class="sig">signée</div></div>
+        <div class="card"><div class="k">Me Okonkwo</div><div class="sig">signée</div></div>
+      </div>`,
+    checks: [
+      ["Seules les signatures valides comptent", "ok"],
+      ["Un refus bloque l'ouverture", "ok"],
+      ["Trace complète dans le journal d'audit", "ok"],
+    ],
+    link: ["Espace cabinet", "http://127.0.0.1:8123/#/cabinet"],
+    note: "Le journal d'audit garde l'ordre exact : demande, signature, refus, ouverture. Chaque événement est horodaté.",
+  },
+  {
+    role: "heritier", label: "Le délai de veto",
+    title: "Le vivant garde le dernier mot",
+    narr: "Dès la première signature, un délai de veto s'ouvre. Pendant ce temps, l'émetteur peut prouver qu'il est vivant : la capsule est alors définitivement bloquée. C'est la protection contre l'erreur et la précipitation.",
+    visual: `
+      <div class="row">
+        <div class="card"><div class="k">Veto</div><div class="v">en cours · 5 s</div></div>
+        <div class="card"><div class="k">Preuve de vie</div><div class="v" style="color:#b4544a">annule l'ouverture</div></div>
+      </div>
+      <div class="bar"><i style="width:42%"></i></div>
+      <span class="pill">POST /proof-of-life → cancelled = true</span>`,
+    checks: [
+      ["Ouverture refusée pendant le veto", "ok"],
+      ["Preuve de vie irréversible", "ok"],
+    ],
+    link: ["Espace cabinet", "http://127.0.0.1:8123/#/cabinet"],
+    note: "Le veto est un paramètre de déploiement (5 s en démo, plusieurs jours en production). Il transforme une erreur en incident réparable.",
+  },
+  {
+    role: "heritier", label: "L'ouverture",
+    title: "La capsule se déverrouille",
+    narr: "Quorum atteint, veto écoulé : la capsule passe en état ouvert. C'est un changement d'état serveur, pas un simple écran. À partir d'ici, chaque question coûtera un jeton.",
+    visual: `
+      <div class="row"><div class="lock" style="border-color:#2b4438;color:#5f8f78">◉</div>
+        <div class="card"><div class="k">État</div><div class="v">ouverte · 50 / 50 jetons</div></div></div>
+      <div class="row"><span class="badge ok">open</span><span class="pill">opened_at horodaté</span></div>`,
+    checks: [
+      ["Transition d'état enregistrée", "ok"],
+      ["Budget intact à l'ouverture", "ok"],
+    ],
+    link: ["Espace cabinet", "http://127.0.0.1:8123/#/cabinet"],
+    note: "L'ouverture n'exporte rien : ni texte, ni clé, ni fragments. Seule la capacité de questionner est accordée.",
+  },
+  {
+    role: "heritier", label: "L'héritier interroge",
+    title: "Une question, un jeton brûlé",
+    narr: "L'héritier pose une question. Le serveur retrouve la phrase pertinente dans le texte scellé, signe la réponse avec la clé de la capsule et consomme un jeton. La réponse est vérifiable, la donnée n'est jamais transmise.",
+    visual: `
+      <div class="card"><div class="k">Question</div><div class="v">« Où est la bague turquoise ? »</div></div>
+      <div class="card"><div class="k">Réponse signée</div><div class="v" style="font-size:.88rem">« La bague turquoise est dans le coffre de la banque de Bordeaux. »</div>
+        <div class="sig">jeton fdcb… · signature 10cb…</div></div>
+      <div class="tokens">${Array.from({length:12},(_,i)=>`<span class="tok ${i>9?"burned":""}"></span>`).join("")}</div>`,
+    checks: [
+      ["Jeton vérifiable contre la racine publiée", "ok"],
+      ["Réponse signée par la capsule", "ok"],
+      ["Aucune donnée brute exportée", "ok"],
+    ],
+    link: ["Espace cabinet", "http://127.0.0.1:8123/#/cabinet"],
+    note: "Ici, la réponse est extraite du texte (v1 honnête). La preuve ZK d'inférence est le chantier suivant : le journal signé est le socle qui la rendra possible.",
+  },
+  {
+    role: "heritier", label: "L'extinction et le certificat",
+    title: "Le legs s'éteint, la preuve reste",
+    narr: "Le dernier jeton brûlé, la capsule se ferme d'elle-même : les fragments sont détruits, aucun seuil ne subsiste, et un certificat est émis. N'importe qui peut le vérifier sans compte — y compris un juge ou un héritier tiers.",
+    visual: `
+      <div class="row"><div class="lock" style="border-color:#2b3138;color:#6f6a62">◌</div>
+        <div class="card"><div class="k">Certificat</div>
+          <div class="v">3 réponses · 5 fragments détruits</div>
+          <div class="sig">attestation 2617…9e8b</div></div></div>
+      <div class="row"><span class="badge ok">erased = true</span><span class="pill">GET /public/capsules/{id}</span></div>
+      <div class="card"><div class="k">Vérification publique</div>
+        <div class="v mono" style="font-size:.8rem">engagement inchangé · jetons 0</div></div>`,
+    checks: [
+      ["Fragments supprimés en base", "ok"],
+      ["Certificat signé et lisible sans compte", "ok"],
+      ["L'engagement reste vérifiable après effacement", "ok"],
+    ],
+    link: ["Vérifier le certificat", "http://127.0.0.1:8123/#/verifier"],
+    note: "C'est la promesse centrale : le nom reste, le contenu s'efface, et la disparition se prouve.",
+  },
+];
+
+const GROUPS = [
+  ["cabinet", "Cabinet — avocat / notaire"],
+  ["notaire", "Notaire — attestation"],
+  ["heritier", "Client héritier — questions"],
+];
+
+/* ---------- état ---------- */
+let idx = 0;
+let playing = false;
+let timerId = null;
+const DURATION = 11000;
+
+const $ = (s) => document.querySelector(s);
+
+function renderTimeline() {
+  const html = GROUPS.map(([role, title]) => {
+    const items = SCENES.map((s, i) => ({ s, i })).filter(({ s }) => s.role === role);
+    return `<div class="grp"><h4>${title}</h4>${items.map(({ s, i }) => `
+      <button class="stepbtn ${i === idx ? "on" : ""} ${i < idx ? "done" : ""}" data-i="${i}">
+        <span class="num">${String(i + 1).padStart(2, "0")}</span>
+        <span class="t">${s.label}</span>
+      </button>`).join("")}</div>`;
+  }).join("");
+  $("#timeline").innerHTML = html;
+  document.querySelectorAll(".stepbtn").forEach((b) => {
+    b.onclick = () => goTo(Number(b.dataset.i));
+  });
+}
+
+function renderScene() {
+  const s = SCENES[idx];
+  const roleLabel = { cabinet: "Cabinet", notaire: "Notaire", heritier: "Héritier" }[s.role];
+  $("#scene").innerHTML = `
+    <div class="scene-meta">
+      <span class="role ${s.role}">${roleLabel}</span>
+      <span class="mono">scène ${String(idx + 1).padStart(2, "0")} / ${String(SCENES.length).padStart(2, "0")}</span>
+    </div>
+    <h2>${s.title}</h2>
+    <p class="narr">${s.narr}</p>
+    <div class="visual">${s.visual}</div>`;
+
+  $("#inspector").innerHTML = `
+    <div>
+      <h3>Ce que le serveur vérifie</h3>
+      <div class="checks" style="margin-top:12px">
+        ${s.checks.map(([label, kind]) => `
+          <div class="check"><span class="dot ${kind === "no" ? "no" : kind === "w" ? "w" : ""}"></span>
+          <span>${label}</span></div>`).join("")}
+      </div>
+    </div>
+    <div>
+      <h3>Voir sur la vraie plateforme</h3>
+      <a class="gotolink" href="${s.link[1]}" target="_blank" rel="noopener">
+        ${s.link[0]} <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+    <p class="aside-note">${s.note}</p>`;
+
+  $("#prognum").textContent = `${idx + 1} / ${SCENES.length}`;
+  $("#bar").style.width = `${((idx + 1) / SCENES.length) * 100}%`;
+  $("#timer").textContent = `scène ${String(idx + 1).padStart(2, "0")}`;
+}
+
+function goTo(i) {
+  idx = Math.max(0, Math.min(SCENES.length - 1, i));
+  renderTimeline();
+  renderScene();
+  if (playing) restartTimer();
+}
+
+function restartTimer() {
+  clearTimeout(timerId);
+  timerId = setTimeout(() => {
+    if (idx < SCENES.length - 1) goTo(idx + 1);
+    else setPlaying(false);
+  }, DURATION);
+}
+
+function setPlaying(on) {
+  playing = on;
+  const b = $("#play");
+  b.textContent = on ? "Pause" : "Lecture";
+  clearTimeout(timerId);
+  if (on) {
+    if (idx === SCENES.length - 1) idx = 0;
+    renderTimeline(); renderScene();
+    restartTimer();
+  }
+}
+
+$("#prev").onclick = () => { setPlaying(false); goTo(idx - 1); };
+$("#next").onclick = () => { setPlaying(false); goTo(idx + 1); };
+$("#play").onclick = () => setPlaying(!playing);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight") { setPlaying(false); goTo(idx + 1); }
+  if (e.key === "ArrowLeft") { setPlaying(false); goTo(idx - 1); }
+  if (e.key === " ") { e.preventDefault(); setPlaying(!playing); }
+});
+
+renderTimeline();
+renderScene();
+</script>
+</body>
+</html>
