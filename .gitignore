@@ -8,3 +8,5 @@ server/test_orphee.db
 orphee.db
 .env
 *.log
+.orphee_secret
+*.db

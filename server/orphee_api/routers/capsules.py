@@ -1,6 +1,8 @@
 """ORPHÉE — cycle de vie des capsules."""
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession
@@ -70,6 +72,7 @@ def _state_out(cap: models.Capsule) -> schemas.CapsuleStateOut:
         quorum_m=cap.quorum_m, attestations=len(cap.attestations),
         queries=[
             schemas.QueryOut(index=q.idx, question_hash=q.question_hash, answer=q.answer,
+                             excerpts=json.loads(q.excerpts or "[]"),
                              token=q.token, signature=q.signature,
                              created_at=protocol.iso_utc(q.created_at))
             for q in sorted(cap.queries, key=lambda x: x.idx)
@@ -161,7 +164,7 @@ def proof_of_life(client_id: str,
     return _state_out(cap)
 
 
-@router.post("/clients/{client_id}/ask", response_model=schemas.QueryOut)
+@router.post("/clients/{client_id}/ask", response_model=schemas.AskOut)
 def ask(client_id: str, body: schemas.AskIn,
         firm: models.Firm = Depends(current_firm),
         db: OrmSession = Depends(get_db)):
@@ -172,9 +175,20 @@ def ask(client_id: str, body: schemas.AskIn,
         db.rollback()
         raise HTTPException(status_code=409, detail=str(e))
     db.commit()
-    return schemas.QueryOut(index=q.idx, question_hash=q.question_hash, answer=q.answer,
-                            token=q.token, signature=q.signature,
-                            created_at=protocol.iso_utc(q.created_at))
+    if q is None:
+        return schemas.AskOut(
+            answered=False, tokens_left=protocol.tokens_left(cap),
+            reason="aucun passage du texte scellé ne correspond — aucun jeton brûlé",
+        )
+    return schemas.AskOut(
+        answered=True, tokens_left=protocol.tokens_left(cap),
+        query=schemas.QueryOut(
+            index=q.idx, question_hash=q.question_hash, answer=q.answer,
+            excerpts=json.loads(q.excerpts or "[]"),
+            token=q.token, signature=q.signature,
+            created_at=protocol.iso_utc(q.created_at),
+        ),
+    )
 
 
 @router.post("/clients/{client_id}/close", response_model=schemas.CapsuleStateOut)

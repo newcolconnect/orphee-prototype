@@ -372,7 +372,9 @@ function drawClient(app, client, state, reqs = []) {
       ? state.queries.map((q) => `
           <article class="qa">
             <div class="qa-head"><span class="qa-index">#${q.index + 1}</span><span class="qa-q">empreinte ${UI.short(q.question_hash, 16)}</span></div>
-            <p class="qa-answer">${UI.esc(q.answer)}</p>
+            ${(q.excerpts && q.excerpts.length ? q.excerpts : [{ rank: 1, text: q.answer }])
+              .map((e) => `<blockquote class="qa-answer">${UI.esc(e.text)}<cite>extrait n° ${e.rank}</cite></blockquote>`)
+              .join("")}
             <div class="qa-meta"><span class="token-pill">jeton ${UI.short(q.token, 12)}</span><span>sig ${UI.short(q.signature, 12)}</span></div>
           </article>`).join("")
       : `<p class="empty">Aucune question pour l'instant.</p>`;
@@ -526,8 +528,12 @@ function drawClient(app, client, state, reqs = []) {
       const q = (new FormData(askF).get("q") || "").trim();
       if (!q) return;
       try {
-        const ans = await OrpheeAPI.ask(id, q);
-        UI.toast("Réponse signée · jeton #" + (ans.index + 1), "success");
+        const res = await OrpheeAPI.ask(id, q);
+        if (res.answered) {
+          UI.toast("Réponse signée · jeton #" + (res.query.index + 1) + " · " + res.query.excerpts.length + " extrait(s)", "success");
+        } else {
+          UI.toast(res.reason || "Le texte scellé ne parle pas de cela — aucun jeton brûlé.", "info");
+        }
         askF.reset();
         await renderClient(app, id, true);
       } catch (ex) { UI.toast(ex.message, "error"); }

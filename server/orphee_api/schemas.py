@@ -113,13 +113,27 @@ class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
 
 
+class ExcerptOut(BaseModel):
+    rank: int
+    score: int
+    text: str
+
+
 class QueryOut(BaseModel):
     index: int
     question_hash: str
     answer: str
+    excerpts: list[ExcerptOut] = []
     token: str
     signature: str
     created_at: str
+
+
+class AskOut(BaseModel):
+    answered: bool
+    tokens_left: int
+    query: Optional[QueryOut] = None
+    reason: Optional[str] = None
 
 
 class CapsuleStateOut(BaseModel):

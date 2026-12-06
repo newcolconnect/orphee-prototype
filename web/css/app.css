@@ -1116,3 +1116,8 @@ pre.cert-json {
   padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid var(--line, #e3e6ea); color: #6b7280; }
 .badge-mini.st-signed { border-color: #1e3a5f; color: #1e3a5f; }
 .badge-mini.st-declined { border-color: #7a2e2e; color: #7a2e2e; }
+
+/* --- dossier d'extraits --- */
+.qa-answer{border-left:2px solid #c6a15b;margin:0 0 0.55rem;padding:0.1rem 0 0.1rem 0.85rem;color:#1c1f24}
+.qa-answer cite{display:block;margin-top:0.3rem;font-family:var(--mono,monospace);font-size:0.66rem;
+  letter-spacing:0.1em;text-transform:uppercase;color:#8a857c;font-style:normal}

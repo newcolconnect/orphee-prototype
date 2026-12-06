@@ -134,6 +134,9 @@ class Query(Base):
     idx: Mapped[int] = mapped_column(Integer)
     question_hash: Mapped[str] = mapped_column(String(64))
     answer: Mapped[str] = mapped_column(Text)
+    # extraits cités : JSON [{rank, score, text}] — une question peut avoir
+    # plusieurs réponses, on les montre plutôt que d'en arbitrer une.
+    excerpts: Mapped[str] = mapped_column(Text, default="[]")
     token: Mapped[str] = mapped_column(String(64))
     signature: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)

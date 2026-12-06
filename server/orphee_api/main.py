@@ -15,6 +15,12 @@ from .routers import auth, capsules, clients, notaries, public
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    if settings.demo_mode:
+        from .db import SessionLocal
+        from .seed import ensure_demo_accounts
+
+        with SessionLocal() as db:
+            ensure_demo_accounts(db)
     yield
 
 

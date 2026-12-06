@@ -322,7 +322,7 @@ const SCENES = [
   {
     role: "heritier", label: "L'héritier interroge",
     title: "Une question, un jeton brûlé",
-    narr: "L'héritier pose une question. Le serveur retrouve la phrase pertinente dans le texte scellé, signe la réponse avec la clé de la capsule et consomme un jeton. La réponse est vérifiable, la donnée n'est jamais transmise.",
+    narr: "L'héritier pose une question. Le serveur cite jusqu'à trois passages du texte scellé, les classe et signe le dossier entier. Une question coûte un jeton, quel que soit le nombre d'extraits. Si rien ne correspond, la capsule le dit et le jeton n'est pas brûlé.",
     visual: `
       <div class="card"><div class="k">Question</div><div class="v">« Où est la bague turquoise ? »</div></div>
       <div class="card"><div class="k">Réponse signée</div><div class="v" style="font-size:.88rem">« La bague turquoise est dans le coffre de la banque de Bordeaux. »</div>
@@ -330,7 +330,7 @@ const SCENES = [
       <div class="tokens">${Array.from({length:12},(_,i)=>`<span class="tok ${i>9?"burned":""}"></span>`).join("")}</div>`,
     checks: [
       ["Jeton vérifiable contre la racine publiée", "ok"],
-      ["Réponse signée par la capsule", "ok"],
+      ["Signature couvrant tous les extraits cités", "ok"],
       ["Aucune donnée brute exportée", "ok"],
     ],
     link: ["Espace cabinet", "http://127.0.0.1:8123/#/cabinet"],

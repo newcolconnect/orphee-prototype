@@ -80,6 +80,18 @@ inscrit, actif, et signe lui-même la demande qui lui est nommément adressée.
 Le quorum compte les signatures valides, pas les noms saisis par le cabinet.
 Un notaire suspendu ne peut plus signer. Le veto court dès la première signature.
 
+### Une question, plusieurs réponses
+
+La capsule ne choisit pas une version à la place de l'héritier.
+
+- Jusqu'à **3 passages** sont cités, classés puis rendus dans l'ordre du document.
+- **Un seul jeton** est consommé, quel que soit le nombre d'extraits.
+- La **signature couvre le dossier complet** (rangs + textes + jeton).
+- Si aucun passage n'atteint le seuil de pertinence, la réponse est
+  `answered: false` et **le jeton n'est pas brûlé**.
+- Les contradictions du texte apparaissent au lieu d'être arbitrées : deux
+  lettres qui se contredisent donnent deux extraits.
+
 ## Limites honnêtes du prototype
 
 - La « preuve de fidélité » est un journal signé HMAC (élément sécurisé simulé),

@@ -9,10 +9,11 @@ class Settings:
     """Configuration par variables d'environnement, valeurs sûres par défaut."""
 
     def __init__(self) -> None:
+        _root = Path(__file__).resolve().parents[2]
         self.env: str = os.getenv("ORPHEE_ENV", "dev").lower()
         demo_default = "0" if self.env == "production" else "1"
         self.database_url: str = os.getenv(
-            "ORPHEE_DATABASE_URL", "sqlite:///./orphee.db"
+            "ORPHEE_DATABASE_URL", f"sqlite:///{(_root / 'orphee.db').as_posix()}"
         )
         self.secret_key: str = os.getenv("ORPHEE_SECRET_KEY", "") or ""
         self.demo_mode: bool = os.getenv("ORPHEE_DEMO", demo_default) == "1"
@@ -37,6 +38,13 @@ class Settings:
 settings = Settings()
 
 if not settings.secret_key:
-    # Développement uniquement : clé éphémère, jamais en production.
-    import secrets as _secrets
-    settings.secret_key = "dev-" + _secrets.token_hex(16)
+    # Développement : clé persistée sur disque pour survivre aux redémarrages.
+    # En production, ORPHEE_SECRET_KEY est fourni par le coffre de secrets.
+    _keyfile = Path(__file__).resolve().parents[1] / ".orphee_secret"
+    if _keyfile.exists():
+        settings.secret_key = _keyfile.read_text(encoding="utf-8").strip()
+    else:
+        import secrets as _secrets
+
+        settings.secret_key = _secrets.token_hex(32)
+        _keyfile.write_text(settings.secret_key, encoding="utf-8")

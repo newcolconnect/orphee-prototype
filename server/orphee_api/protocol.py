@@ -59,21 +59,39 @@ def _tokenize(text: str) -> set[str]:
     return set(words)
 
 
-def retrieve_answer(text: str, question: str) -> str:
-    """Retrouve la phrase du texte scellé la plus proche de la question.
+MAX_EXCERPTS = 3
+RELEVANCE_RATIO = 0.5  # un extrait n'est retenu que s'il atteint la moitié du meilleur score
 
-    Pas de génération : la capsule restitue ce qui a été scellé.
+
+def retrieve_excerpts(text: str, question: str) -> list[dict]:
+    """Retrouve jusqu'à 3 passages pertinents du texte scellé, classés.
+
+    Pas de génération : la capsule cite. Chaque extrait porte son rang dans le
+    document, pour que la provenance soit vérifiable et les contradictions
+    visibles plutôt qu'arbitrées.
     """
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?。！？])\s+", text) if len(s.strip()) > 10]
-    if not sentences:
-        return text.strip() or "—"
+    parts = [s.strip() for s in re.split(r"(?<=[.!?。！？])\s+", text) if len(s.strip()) > 10]
+    if not parts:
+        return []
     qwords = _tokenize(question)
-    best, best_score = None, -1
-    for s in sentences:
+    if not qwords:
+        return []
+    scored = []
+    for pos, s in enumerate(parts):
         score = len(qwords & _tokenize(s))
-        if score > best_score:
-            best, best_score = s, score
-    return best or sentences[0]
+        if score > 0:
+            scored.append((score, pos, s))
+    if not scored:
+        return []
+    scored.sort(key=lambda t: (-t[0], t[1]))
+    best = scored[0][0]
+    floor = max(1, int(best * RELEVANCE_RATIO))
+    kept = [t for t in scored if t[0] >= floor][:MAX_EXCERPTS]
+    kept.sort(key=lambda t: t[1])  # ordre du document
+    return [
+        {"rank": pos + 1, "score": score, "text": s}
+        for score, pos, s in kept
+    ]
 
 
 def _chain_for(capsule: models.Capsule) -> TokenChain:
@@ -244,12 +262,23 @@ def open_capsule(db, capsule: models.Capsule) -> None:
 
 # --- interrogation ---
 
-def ask(db, capsule: models.Capsule, question: str, firm_id: str) -> models.Query:
+def ask(db, capsule: models.Capsule, question: str, firm_id: str):
+    """Une question, un dossier d'extraits, un jeton — ou aucun si hors sujet."""
     if capsule.status != "open":
         raise ValueError("la capsule n'est pas ouverte")
     if tokens_left(capsule) <= 0:
         close_capsule(db, capsule)
         raise ValueError("budget épuisé : capsule fermée")
+
+    text = decrypt(capsule.ciphertext, purpose="capsule")
+    excerpts = retrieve_excerpts(text, question)
+    qhash = sha256(question.encode())
+
+    if not excerpts:
+        # Honnêteté : rien dans le texte ne répond. Le jeton n'est pas brûlé.
+        db.add(models.AuditEvent(firm_id=firm_id, capsule_id=capsule.id,
+                                 kind="ask_empty", detail=qhash[:16]))
+        return None
 
     index = len(capsule.queries)
     chain = _chain_for(capsule)
@@ -257,18 +286,18 @@ def ask(db, capsule: models.Capsule, question: str, firm_id: str) -> models.Quer
     if not verify_burn(capsule.root, token, index + 1):
         raise RuntimeError("jeton incohérent avec la racine publiée")
 
-    text = decrypt(capsule.ciphertext, purpose="capsule")
-    answer = retrieve_answer(text, question)
-    qhash = sha256(question.encode())
-    sig = hmac_sign(sign_key(capsule), canonical([index, qhash, answer, token]).encode())
+    answer = " ".join(e["text"] for e in excerpts)
+    payload = [[e["rank"], e["text"]] for e in excerpts]
+    sig = hmac_sign(sign_key(capsule), canonical([index, qhash, payload, token]).encode())
 
     q = models.Query(capsule_id=capsule.id, idx=index, question_hash=qhash,
-                     answer=answer, token=token, signature=sig)
+                     answer=answer, token=token, signature=sig,
+                     excerpts=json.dumps(excerpts, ensure_ascii=False))
     capsule.queries.append(q)
     db.flush()
 
     db.add(models.AuditEvent(firm_id=firm_id, capsule_id=capsule.id, kind="ask",
-                             detail=f"question #{index + 1}"))
+                             detail=f"question #{index + 1} · {len(excerpts)} extrait(s)"))
     if tokens_left(capsule) == 0:
         close_capsule(db, capsule)
     return q
@@ -313,7 +342,9 @@ def close_capsule(db, capsule: models.Capsule) -> models.Certificate:
 # --- vérifications publiques ---
 
 def verify_query_signature(capsule: models.Capsule, q: models.Query) -> bool:
-    payload = canonical([q.idx, q.question_hash, q.answer, q.token]).encode()
+    excerpts = json.loads(q.excerpts or "[]")
+    payload = canonical([q.idx, q.question_hash,
+                         [[e["rank"], e["text"]] for e in excerpts], q.token]).encode()
     return hmac_sign(sign_key(capsule), payload) == q.signature
 
 

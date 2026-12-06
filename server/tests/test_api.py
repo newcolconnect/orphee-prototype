@@ -174,13 +174,16 @@ def test_full_lifecycle_with_notaries(client):
     r = client.post(f"/api/clients/{cid}/ask",
                     json={"question": "Où est la bague turquoise ?"}, headers=hdr(tok))
     assert r.status_code == 200
-    q = r.json()
+    body = r.json()
+    assert body["answered"] is True and body["tokens_left"] == 2
+    q = body["query"]
     assert "coffre" in q["answer"].lower()
+    assert q["excerpts"] and q["excerpts"][0]["rank"] >= 1
     assert len(q["token"]) == 64 and len(q["signature"]) == 64 and q["index"] == 0
 
     client.post(f"/api/clients/{cid}/ask", json={"question": "Quel conseil ?"}, headers=hdr(tok))
     r = client.post(f"/api/clients/{cid}/ask", json={"question": "La recette ?"}, headers=hdr(tok))
-    assert r.status_code == 200
+    assert r.status_code == 200 and r.json()["answered"] is True
 
     st = client.get(f"/api/clients/{cid}/capsule", headers=hdr(tok)).json()
     assert st["status"] == "closed" and st["tokens_left"] == 0
@@ -196,6 +199,74 @@ def test_full_lifecycle_with_notaries(client):
     assert pub.status_code == 200 and pub.json()["erased"] is True
     cert = client.get(f"/public/capsules/{st['capsule_id']}/certificate")
     assert cert.status_code == 200 and cert.json()["queries_answered"] == 3
+
+
+def test_multiple_excerpts_for_one_question(client):
+    """Une question sur la maison doit rendre les deux passages, pas un seul."""
+    tok = register_firm(client)
+    text = (
+        "La maison de la colline avait trois pommiers et un puits. "
+        "Ma maison de la ville était plus petite mais plus chaude en hiver. "
+        "Le chat dormait toujours sur la cheminée de la maison de la colline."
+    )
+    cid = new_sealed_client(client, tok, "Multi", text)
+    nts, emails = three_notaries(client)
+    appoint(client, tok, cid, emails)
+    sign_all(client, nts)
+    assert client.post(f"/api/clients/{cid}/open", headers=hdr(tok)).status_code == 200
+
+    r = client.post(f"/api/clients/{cid}/ask",
+                    json={"question": "parle-moi de la maison"}, headers=hdr(tok))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["answered"] is True
+    excerpts = body["query"]["excerpts"]
+    assert len(excerpts) == 3, excerpts
+    ranks = [e["rank"] for e in excerpts]
+    assert ranks == sorted(ranks), "les extraits suivent l'ordre du document"
+    assert all("maison" in e["text"].lower() for e in excerpts)
+
+
+def test_irrelevant_question_does_not_burn_token(client):
+    tok = register_firm(client)
+    cid = new_sealed_client(client, tok, "Hors sujet")
+    nts, emails = three_notaries(client)
+    appoint(client, tok, cid, emails)
+    sign_all(client, nts)
+    client.post(f"/api/clients/{cid}/open", headers=hdr(tok))
+
+    r = client.post(f"/api/clients/{cid}/ask",
+                    json={"question": "quantique blockchain kubernetes"}, headers=hdr(tok))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["answered"] is False and body["query"] is None
+    assert body["tokens_left"] == 3
+
+    st = client.get(f"/api/clients/{cid}/capsule", headers=hdr(tok)).json()
+    assert st["status"] == "open" and st["tokens_left"] == 3 and len(st["queries"]) == 0
+
+
+def test_query_signature_covers_all_excerpts(client):
+    from orphee_api import models as m
+    from orphee_api import protocol as p
+    from orphee_api.db import SessionLocal
+
+    tok = register_firm(client)
+    cid = new_sealed_client(client, tok)
+    nts, emails = three_notaries(client)
+    appoint(client, tok, cid, emails)
+    sign_all(client, nts)
+    client.post(f"/api/clients/{cid}/open", headers=hdr(tok))
+    client.post(f"/api/clients/{cid}/ask",
+                json={"question": "Où est la bague turquoise ?"}, headers=hdr(tok))
+
+    with SessionLocal() as db:
+        cap = db.query(m.Capsule).first()
+        q = db.query(m.Query).first()
+        assert p.verify_query_signature(cap, q) is True
+        # altérer un extrait casse la signature
+        q.excerpts = q.excerpts.replace("Bordeaux", "Berlin")
+        assert p.verify_query_signature(cap, q) is False
 
 
 def test_open_requires_registered_notaries(client):
